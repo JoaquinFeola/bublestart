@@ -7,3 +7,4 @@
 - 2026-12-27 · Interfaz con Slint y dibujado por software · Claude · Poca RAM y no depende de drivers de video. Licencia libre de regalías: pide mostrar la insignia "Made with Slint" donde se descargue
 - 2026-12-27 · Diseño: amarillo con casilleros + índice de categorías + bloques de progreso · user · Mezcla de las tres propuestas
 - 2026-12-27 · Repositorio público, con release automática en cada feat/fix a main (git-cliff + Inno Setup) · user · Compartir la app sin pasos a mano
+- 2026-12-27 · Logo: Despegue (8), el personaje amarillo con el globo de chicle · user · Probó versiones menos tiernas y prefirió la original

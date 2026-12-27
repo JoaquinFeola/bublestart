@@ -1,3 +1,5 @@
+<img src="ui/bublestart.svg" alt="Logo de bublestart: un personaje amarillo que sale volando con un globo de chicle rosa" width="140">
+
 # bublestart
 
 App de escritorio para quien acaba de formatear Windows: marcás tus apps en un catálogo por categorías y las instala en su última versión, de a una. Está hecha en Rust, es un solo `.exe` y no necesita ningún otro programa además de winget.
