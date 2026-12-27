@@ -1,0 +1,148 @@
+//! Todo lo que se le pide a winget y cómo se interpreta lo que responde.
+
+use crate::catalogo::Origen;
+use std::path::PathBuf;
+
+/// Ruta fija de winget. No se busca en el PATH ni junto al .exe: ahí alguien podría dejar uno falso.
+pub fn ruta() -> Option<PathBuf> {
+    let base = std::env::var_os("LOCALAPPDATA")?;
+    let ruta = PathBuf::from(base).join(r"Microsoft\WindowsApps\winget.exe");
+    // Es un alias de Windows: `exists` lo da por roto, `symlink_metadata` no.
+    ruta.symlink_metadata().is_ok().then_some(ruta)
+}
+
+/// Argumentos para instalar. `None` si la app no se instala con winget.
+pub fn args_instalar(origen: &Origen) -> Option<Vec<&str>> {
+    let (id, fuente) = match origen {
+        Origen::Winget(id) => (id, "winget"),
+        Origen::Tienda(id) => (id, "msstore"),
+        Origen::Web(_) => return None,
+    };
+    Some(vec![
+        "install",
+        "--id",
+        id,
+        "--exact",
+        "--source",
+        fuente,
+        "--silent",
+        "--accept-package-agreements",
+        "--accept-source-agreements",
+        "--disable-interactivity",
+    ])
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Fin {
+    Lista,
+    YaEstaba,
+    Reiniciar,
+    Fallo(String),
+}
+
+pub fn interpretar(codigo: i32) -> Fin {
+    let motivo = match codigo as u32 {
+        0 => return Fin::Lista,
+        0x8A15_002B | 0x8A15_0061 | 0x8A15_010D => return Fin::YaEstaba,
+        0x8A15_0109 | 0x8A15_010B => return Fin::Reiniciar,
+        0x8A15_0011 => "El instalador no coincide con el original, así que no se ejecutó",
+        0x8A15_0014 => "winget ya no ofrece esta app",
+        0x8A15_0010 => "No hay versión para esta PC",
+        0x8A15_0008 => "No se pudo descargar. Revisá la conexión",
+        0x8A15_0107 | 0x8007_2EE7 | 0x8007_2EFD => "No hay conexión a internet",
+        0x8A15_0056 => "No se instala como administrador. Abrí bublestart sin ese permiso",
+        0x8A15_0101 | 0x8A15_0103 => "La app está abierta. Cerrala y reintentá",
+        0x8A15_0102 => "Windows está instalando otra cosa. Reintentá en un rato",
+        0x8A15_0104 => "Le falta otro programa para funcionar",
+        0x8A15_0105 => "No hay espacio en el disco",
+        0x8A15_0106 => "No alcanza la memoria. Cerrá otras apps y reintentá",
+        0x8A15_010A => "Hay que reiniciar Windows antes de instalarla",
+        0x8A15_010C => "Se canceló el instalador",
+        otro => return Fin::Fallo(format!("El instalador falló (código 0x{otro:08X})")),
+    };
+    Fin::Fallo(motivo.into())
+}
+
+/// Qué está haciendo winget, según lo que lleva escrito. No depende del idioma:
+/// la línea de descarga es una palabra y una URL, y después de ella verifica e instala.
+pub fn fase(salida: &str) -> &'static str {
+    let mut fase = "Buscando la última versión";
+    for linea in salida.split(['\r', '\n']).map(str::trim) {
+        let partes: Vec<&str> = linea.split_whitespace().collect();
+        if let [palabra, url] = partes[..] {
+            if url.starts_with("https://") && !palabra.ends_with(':') {
+                fase = "Descargando";
+                continue;
+            }
+        }
+        let progreso = linea.contains(['█', '▒']) || linea.chars().all(|c| "-\\|/ ".contains(c));
+        if fase == "Descargando" && !progreso {
+            fase = "Instalando";
+        }
+    }
+    fase
+}
+
+/// IDs de un archivo de `winget export`, sin los componentes que Windows instala solo.
+pub fn leer_export(json: &str) -> Vec<String> {
+    const COMPONENTES: [&str; 12] = [
+        "Microsoft.VCLibs",
+        "Microsoft.VCRedist",
+        "Microsoft.UI.Xaml",
+        "Microsoft.WindowsAppRuntime",
+        "Microsoft.DotNet.Native",
+        "Microsoft.AppInstaller",
+        "Microsoft.Edge",
+        "Microsoft.GameInput",
+        "Nvidia.PhysX",
+        "OpenJS.NodeJS", // ya está en el catálogo como LTS
+        "Python.Launcher",
+        "EpicGames.EpicOnlineServices",
+    ];
+    json.split("\"PackageIdentifier\"")
+        .skip(1)
+        .filter_map(|resto| resto.split('"').nth(1))
+        .filter(|id| !COMPONENTES.iter().any(|c| id.starts_with(c)))
+        .map(String::from)
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn instala_con_id_exacto_y_sin_saltear_la_verificacion() {
+        let origen = Origen::Winget("Valve.Steam".into());
+        let args = args_instalar(&origen).unwrap();
+        assert_eq!(args[..6], ["install", "--id", "Valve.Steam", "--exact", "--source", "winget"]);
+        assert!(!args.iter().any(|a| a.contains("ignore") || a.contains("force")));
+        assert!(args_instalar(&Origen::Tienda("9X".into())).unwrap().contains(&"msstore"));
+        assert_eq!(args_instalar(&Origen::Web("https://x".into())), None);
+    }
+
+    #[test]
+    fn interpreta_los_codigos_de_salida() {
+        assert_eq!(interpretar(0), Fin::Lista);
+        assert_eq!(interpretar(-1978335189), Fin::YaEstaba);
+        assert_eq!(interpretar(0x8A15_0109_u32 as i32), Fin::Reiniciar);
+        assert!(matches!(interpretar(0x8A15_0011_u32 as i32), Fin::Fallo(m) if m.contains("no se ejecutó")));
+        assert!(matches!(interpretar(1), Fin::Fallo(m) if m.contains("0x00000001")));
+    }
+
+    #[test]
+    fn reconoce_la_fase_en_cualquier_idioma() {
+        assert_eq!(fase(""), "Buscando la última versión");
+        assert_eq!(fase("Encontrado Git [Git.Git]\r\nLicense: https://x.com/l\r\n"), "Buscando la última versión");
+        let bajando = "Descargando https://x.com/a.exe\r\n  \\  \r  ██▒▒  1 MB / 9 MB";
+        assert_eq!(fase(bajando), "Descargando");
+        assert_eq!(fase(&format!("{bajando}\r\nEl hash se verificó correctamente\r\n")), "Instalando");
+    }
+
+    #[test]
+    fn lee_el_export_sin_componentes() {
+        let json = r#"{"Packages":[{"PackageIdentifier" : "Git.Git"},{"PackageIdentifier":"Microsoft.VCLibs.14"},{"PackageIdentifier" : "Valve.Steam"}]}"#;
+        assert_eq!(leer_export(json), ["Git.Git", "Valve.Steam"]);
+        assert!(leer_export("roto").is_empty());
+    }
+}

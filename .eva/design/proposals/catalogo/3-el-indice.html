@@ -1,0 +1,27 @@
+<!DOCTYPE html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>3. El índice</title>
+<link href="https://fonts.googleapis.com/css2?family=Young+Serif&family=Figtree:wght@400;600&display=swap" rel="stylesheet">
+<style>
+*{box-sizing:border-box;margin:0}body{height:100vh;background:#bfe0d2;color:#0b3a2c;font:400 18px/1.35 Figtree,"Segoe UI",sans-serif;display:grid;grid-template:1fr auto/52% 1fr}
+button{font:inherit;color:inherit;cursor:pointer;background:none;border:0;text-align:left}
+nav{padding:3vh 0 2vh 34px;display:flex;flex-direction:column;justify-content:space-between}
+nav button{font:400 min(5.2vw,7.2vh)/1.05 "Young Serif",Georgia,serif;letter-spacing:-.025em;min-height:44px;color:#2c6a55;white-space:nowrap}
+nav button:hover{color:#0b3a2c}nav button[aria-current=true]{color:#c02a12}
+nav sup{font:600 16px Figtree,sans-serif;letter-spacing:0;margin-left:8px;vertical-align:super;color:#0b3a2c}
+main{background:#0b3a2c;color:#e9f7f0;padding:4vh 34px 20px;overflow:auto}
+label{display:flex;align-items:center;gap:16px;min-height:48px;font-size:21px;cursor:pointer}label:hover{color:#fff;text-decoration:underline;text-underline-offset:5px}
+label input{appearance:none;flex:none;width:26px;height:26px;border:2px solid #bfe0d2;border-radius:4px}label input:checked{background:#ff8a5c;border-color:#ff8a5c;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M4 10.5l4 4 8-9' fill='none' stroke='%230b3a2c' stroke-width='3'/%3E%3C/svg%3E")}
+label:has(:checked){font-weight:600}
+footer{grid-column:1/-1;background:#fff;padding:14px 34px;display:flex;justify-content:space-between;align-items:center;gap:30px}
+.go{background:#c02a12;color:#fff;height:52px;padding:0 28px;border-radius:26px;font-weight:600;font-size:19px;flex:none}
+:focus-visible{outline:3px solid #ff8a5c;outline-offset:2px}
+</style>
+<nav></nav><main></main><footer><p></p><button class="go"></button></footer>
+<script>
+const C=[["Desarrollo",["Visual Studio Code","Neovim","Git","GitHub CLI","Visual Studio Community","Android Studio","Docker Desktop","WSL","Windows Terminal","PowerShell","Postman","XAMPP","Claude Code"]],["Bases de datos",["Beekeeper Studio","DBeaver"]],["Lenguajes",["Node.js LTS","NVM","Bun","Python 3.14","Rustup","Go",".NET SDK 10","Java 21","Java 17","Java 8"]],["Navegadores",["Brave","Firefox","Chrome","Zen"]],["Comunicación",["Discord","Telegram","Zoom","Teams","Slack"]],["Juegos",["Steam","Epic Games","League of Legends","Valorant","Roblox","Roblox Studio","Minecraft","MSI Afterburner","RivaTuner"]],["Diseño y captura",["Blender","Krita","GIMP","OBS Studio","Bandicam"]],["Música y video",["VLC","Spotify","YouTube Music","Audacity"]],["Oficina y notas",["LibreOffice","Obsidian","Notion","Sigil","Claude"]],["Utilidades",["KeePassXC","Bitwarden","WinRAR","7-Zip","AnyDesk","PowerToys","Everything","ShareX","Visual C++ x64","Visual C++ x86","DirectX"]]];
+const S=new Set(["Visual Studio Code","Neovim","Git","Docker Desktop","Beekeeper Studio","Brave","Discord","Steam"]);
+const apps=n=>n===1?"1 app":n+" apps";
+let k=0;const q=s=>document.querySelector(s);
+function draw(){q("nav").innerHTML="";C.forEach(([n,a],i)=>{const b=document.createElement("button"),c=a.filter(x=>S.has(x)).length;b.textContent=n;if(c){const s=document.createElement("sup");s.textContent=c;b.append(s)}b.setAttribute("aria-current",i===k);b.onclick=()=>{k=i;draw()};q("nav").append(b)});
+q("main").innerHTML="";C[k][1].forEach(x=>{const l=document.createElement("label"),i=document.createElement("input");i.type="checkbox";i.checked=S.has(x);i.onchange=()=>{i.checked?S.add(x):S.delete(x);draw()};l.append(i,x);q("main").append(l)});
+const a=[...S];q("footer p").textContent=a.slice(0,4).join(", ")+(a.length>4?` y ${a.length-4} más`:"");q(".go").textContent="Instalar "+apps(S.size)}draw();
+</script></html>

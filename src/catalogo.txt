@@ -1,0 +1,234 @@
+# Una app por línea: Nombre | origen | cómo empieza su nombre en "Aplicaciones instaladas" (si difiere).
+# Origen: un ID de winget, tienda:ID (Microsoft Store) o web:URL (página oficial).
+# Categoría: = Nombre | color
+
+= Navegadores | #5ee0a0
+Google Chrome | Google.Chrome
+Brave | Brave.Brave
+Firefox | Mozilla.Firefox | Mozilla Firefox
+Opera | Opera.Opera | Opera Stable
+Opera GX | Opera.OperaGX
+Vivaldi | Vivaldi.Vivaldi
+Zen | Zen-Team.Zen-Browser | Zen Browser
+LibreWolf | LibreWolf.LibreWolf
+Tor Browser | TorProject.TorBrowser
+
+= Comunicación | #f29bd0
+WhatsApp | tienda:9NKSQGP7F2NH
+Discord | Discord.Discord
+Telegram | Telegram.TelegramDesktop
+Zoom | Zoom.Zoom
+Microsoft Teams | Microsoft.Teams
+Slack | SlackTechnologies.Slack
+Signal | OpenWhisperSystems.Signal
+Beeper | Beeper.Beeper
+WeChat | Tencent.WeChat
+TeamSpeak 3 | TeamSpeakSystems.TeamSpeakClient
+Thunderbird | Mozilla.Thunderbird | Mozilla Thunderbird
+
+= Juegos | #ff5d6c
+Steam | Valve.Steam
+Epic Games | EpicGames.EpicGamesLauncher
+Purple (Lineage) | NCSoft.Purple | PURPLE
+League of Legends (LAS) | RiotGames.LeagueOfLegends.LA2 | League of Legends
+Valorant (LATAM) | RiotGames.Valorant.LATAM | VALORANT
+Battle.net | Blizzard.BattleNet
+EA app | ElectronicArts.EADesktop
+Ubisoft Connect | Ubisoft.Connect
+GOG Galaxy | GOG.Galaxy
+Amazon Games | Amazon.Games
+Minecraft | Mojang.MinecraftLauncher | Minecraft Launcher
+Prism Launcher | PrismLauncher.PrismLauncher
+CurseForge | Overwolf.CurseForge
+Roblox | Roblox.Roblox | Roblox Player
+Roblox Studio | Roblox.RobloxStudio
+itch | ItchIo.Itch
+Playnite | Playnite.Playnite
+Heroic | HeroicGamesLauncher.HeroicGamesLauncher
+Parsec | Parsec.Parsec
+RetroArch | Libretro.RetroArch
+Dolphin | DolphinEmulator.Dolphin
+PCSX2 | PCSX2Team.PCSX2
+PPSSPP | PPSSPPTeam.PPSSPP
+
+= Música y video | #48dbe0
+Spotify | Spotify.Spotify
+VLC | VideoLAN.VLC | VLC media player
+YouTube Music | th-ch.YouTubeMusic
+Stremio | Stremio.Stremio
+Plex | Plex.Plex
+iTunes | Apple.iTunes
+AIMP | AIMP.AIMP
+foobar2000 | PeterPawlowski.foobar2000
+MPC-HC | clsid2.mpc-hc
+K-Lite Codec Pack | CodecGuide.K-LiteCodecPack.Standard
+Audacity | Audacity.Audacity
+HandBrake | HandBrake.HandBrake
+
+= Diseño y captura | #ffa62b
+Blender | BlenderFoundation.Blender
+Krita | KDE.Krita
+GIMP | GIMP.GIMP.3
+Paint.NET | dotPDN.PaintDotNet
+Inkscape | Inkscape.Inkscape
+Figma | Figma.Figma
+Canva | Canva.Canva
+darktable | darktable.darktable
+OBS Studio | OBSProject.OBSStudio
+Streamlabs | Streamlabs.Streamlabs
+Bandicam | BandicamCompany.Bandicam
+CapCut | ByteDance.CapCut
+Kdenlive | KDE.Kdenlive
+Shotcut | Meltytech.Shotcut
+ShareX | ShareX.ShareX
+Greenshot | Greenshot.Greenshot
+Unity Hub | Unity.UnityHub
+Godot | GodotEngine.GodotEngine
+
+= Oficina y notas | #c5e062
+LibreOffice | TheDocumentFoundation.LibreOffice
+Microsoft 365 | Microsoft.Office | Microsoft 365
+OnlyOffice | ONLYOFFICE.DesktopEditors | ONLYOFFICE
+Adobe Acrobat Reader | Adobe.Acrobat.Reader.64-bit | Adobe Acrobat
+Foxit PDF Reader | Foxit.FoxitReader
+SumatraPDF | SumatraPDF.SumatraPDF
+Obsidian | Obsidian.Obsidian
+Notion | Notion.Notion
+Joplin | Joplin.Joplin
+Todoist | Doist.Todoist
+Anki | Anki.Anki
+Zotero | DigitalScholar.Zotero
+Sigil | Sigil-Ebook.Sigil
+calibre | calibre.calibre
+
+= Nube y descargas | #4fb3ff
+Google Drive | Google.GoogleDrive
+OneDrive | Microsoft.OneDrive | Microsoft OneDrive
+Dropbox | Dropbox.Dropbox
+MEGA | Mega.MEGASync | MEGAsync
+qBittorrent | qBittorrent.qBittorrent
+JDownloader 2 | AppWork.JDownloader | JDownloader
+AnyDesk | AnyDesk.AnyDesk
+TeamViewer | TeamViewer.TeamViewer
+LocalSend | LocalSend.LocalSend
+
+= Seguridad y VPN | #ff7a59
+KeePassXC | KeePassXCTeam.KeePassXC
+Bitwarden | Bitwarden.Bitwarden
+1Password | AgileBits.1Password
+Proton Pass | Proton.ProtonPass
+Proton VPN | Proton.ProtonVPN
+NordVPN | NordSecurity.NordVPN
+Cloudflare WARP | Cloudflare.Warp | Cloudflare
+Tailscale | Tailscale.Tailscale
+WireGuard | WireGuard.WireGuard
+Malwarebytes | Malwarebytes.Malwarebytes
+VeraCrypt | IDRIX.VeraCrypt
+
+= Utilidades | #d8dcf0
+WinRAR | RARLab.WinRAR
+7-Zip | 7zip.7zip
+PowerToys | Microsoft.PowerToys
+Everything | voidtools.Everything
+Flow Launcher | Flow-Launcher.Flow-Launcher
+Rainmeter | Rainmeter.Rainmeter
+AutoHotkey | AutoHotkey.AutoHotkey
+WizTree | AntibodySoftware.WizTree
+WinDirStat | WinDirStat.WinDirStat
+Revo Uninstaller | RevoUninstaller.RevoUninstaller
+BCUninstaller | Klocman.BulkCrapUninstaller
+Rufus | Rufus.Rufus
+Ventoy | Ventoy.Ventoy
+Visual C++ x64 | Microsoft.VCRedist.2015+.x64 | Microsoft Visual C++ v14 Redistributable (x64)
+Visual C++ x86 | Microsoft.VCRedist.2015+.x86 | Microsoft Visual C++ v14 Redistributable (x86)
+DirectX | Microsoft.DirectX
+.NET Desktop Runtime 10 | Microsoft.DotNet.DesktopRuntime.10 | Microsoft Windows Desktop Runtime - 10
+.NET Desktop Runtime 8 | Microsoft.DotNet.DesktopRuntime.8 | Microsoft Windows Desktop Runtime - 8
+
+= Hardware y periféricos | #ff9e9e
+NVIDIA App | web:https://www.nvidia.com/es-la/software/nvidia-app/
+MSI Afterburner | Guru3D.Afterburner
+RivaTuner | Guru3D.RTSS | RivaTuner Statistics Server
+CPU-Z | CPUID.CPU-Z | CPUID CPU-Z
+GPU-Z | TechPowerUp.GPU-Z | TechPowerUp GPU-Z
+HWMonitor | CPUID.HWMonitor | CPUID HWMonitor
+HWiNFO | REALiX.HWiNFO
+CrystalDiskInfo | CrystalDewWorld.CrystalDiskInfo
+Logitech G HUB | Logitech.GHUB
+Logi Options+ | Logitech.OptionsPlus
+Razer Synapse | RazerInc.RazerInstaller.Synapse4
+SteelSeries GG | SteelSeries.GG
+Corsair iCUE | Corsair.iCUE.5
+Elgato Stream Deck | Elgato.StreamDeck
+
+= Desarrollo | #8fa8ff
+Visual Studio Code | Microsoft.VisualStudioCode | Microsoft Visual Studio Code
+Neovim | Neovim.Neovim
+Cursor | Anysphere.Cursor
+Zed | ZedIndustries.Zed
+Notepad++ | Notepad++.Notepad++
+Sublime Text | SublimeHQ.SublimeText.4
+Visual Studio Community | Microsoft.VisualStudio.Community
+Android Studio | Google.AndroidStudio
+IntelliJ IDEA | JetBrains.IntelliJIDEA
+PyCharm | JetBrains.PyCharm
+JetBrains Toolbox | JetBrains.Toolbox
+Arduino IDE | ArduinoSA.IDE.stable
+PSeInt | web:https://pseint.sourceforge.net/
+Claude | Anthropic.Claude
+Claude Code | Anthropic.ClaudeCode
+Ollama | Ollama.Ollama
+LM Studio | ElementLabs.LMStudio
+Git | Git.Git
+GitHub Desktop | GitHub.GitHubDesktop
+GitHub CLI | GitHub.cli
+Docker Desktop | Docker.DockerDesktop
+Podman Desktop | RedHat.Podman-Desktop
+VirtualBox | Oracle.VirtualBox | Oracle VirtualBox
+WSL | Microsoft.WSL | Windows Subsystem for Linux
+Windows Terminal | Microsoft.WindowsTerminal
+WezTerm | wez.wezterm
+PowerShell 7 | Microsoft.PowerShell
+Oh My Posh | JanDeDobbeleer.OhMyPosh
+Starship | Starship.Starship
+Postman | Postman.Postman
+Insomnia | Insomnia.Insomnia
+Bruno | Bruno.Bruno
+XAMPP | ApacheFriends.Xampp.8.2
+WinSCP | WinSCP.WinSCP
+PuTTY | PuTTY.PuTTY
+Wireshark | WiresharkFoundation.Wireshark
+
+= Bases de datos | #ffd23f
+Beekeeper Studio | beekeeper-studio.beekeeper-studio
+DBeaver | DBeaver.DBeaver.Community
+HeidiSQL | HeidiSQL.HeidiSQL
+PostgreSQL 18 | PostgreSQL.PostgreSQL.18
+pgAdmin 4 | PostgreSQL.pgAdmin
+MySQL | Oracle.MySQL | MySQL Server
+MySQL Workbench | Oracle.MySQLWorkbench
+MongoDB | MongoDB.Server
+MongoDB Compass | MongoDB.Compass.Full
+DB Browser for SQLite | DBBrowserForSQLite.DBBrowserForSQLite
+SQL Server Management Studio | Microsoft.SQLServerManagementStudio.22
+
+= Lenguajes | #d5a8ff
+Node.js LTS | OpenJS.NodeJS.LTS | Node.js
+NVM | CoreyButler.NVMforWindows | NVM for Windows
+Bun | Oven-sh.Bun
+Deno | DenoLand.Deno
+pnpm | pnpm.pnpm
+Yarn | Yarn.Yarn
+Python 3.15 | Python.Python.3.15
+Python 3.14 | Python.Python.3.14
+uv | astral-sh.uv
+Miniconda | Anaconda.Miniconda3 | Miniconda3
+Rustup | Rustlang.Rustup
+Go | GoLang.Go | Go Programming Language
+.NET SDK 10 | Microsoft.DotNet.SDK.10 | Microsoft .NET SDK 10
+PHP 8.4 | PHP.PHP.8.4
+CMake | Kitware.CMake
+Java 25 (Temurin) | EclipseAdoptium.Temurin.25.JDK | Eclipse Temurin JDK with Hotspot 25
+Java 21 (Temurin) | EclipseAdoptium.Temurin.21.JDK | Eclipse Temurin JDK with Hotspot 21
+Java 17 (Temurin) | EclipseAdoptium.Temurin.17.JDK | Eclipse Temurin JDK with Hotspot 17
+Java 8 | Oracle.JavaRuntimeEnvironment

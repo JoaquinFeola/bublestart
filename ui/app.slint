@@ -1,0 +1,450 @@
+import { ScrollView } from "std-widgets.slint";
+import "fonts/BricolageGrotesque-Regular.ttf";
+import "fonts/BricolageGrotesque-SemiBold.ttf";
+import "fonts/BricolageGrotesque-ExtraBold.ttf";
+
+export struct Fila { id: int, nombre: string, nota: string, elegida: bool }
+export struct Indice { nombre: string, elegidas: int }
+// tono: 0 en espera, 1 en curso, 2 bien, 3 falló, 4 salteada
+export struct Paso { nombre: string, detalle: string, tono: int, color: color }
+
+global Tema {
+    out property <color> tinta: #1b1708;
+    out property <color> tinta-suave: #5f573d;
+    out property <color> panel: #ffc21a;
+    out property <color> panel-encima: #f0b000;
+    out property <color> fondo: #fffdf6;
+    out property <color> encima: #fff0bf;
+    out property <color> linea: #e6dfc8;
+    out property <color> falla: #b3261e;
+    out property <color> foco: #0a58d0;
+    out property <length> texto: 17px;
+    out property <length> chico: 15px;
+    out property <length> titulo: 28px;
+}
+
+component Boton inherits Rectangle {
+    in property <string> texto;
+    in property <bool> activo: true;
+    in property <bool> principal: false;
+    callback clicked();
+    height: principal ? 54px : 40px;
+    border-radius: principal ? 10px : 8px;
+    background: principal ? (activo ? (t.has-hover ? #3a3318 : Tema.tinta) : #d9a100)
+        : (t.has-hover && activo ? Tema.encima : transparent);
+    border-width: f.has-focus ? 3px : (principal ? 0px : 2px);
+    border-color: f.has-focus ? Tema.foco : (activo ? Tema.tinta : #b9b19a);
+    accessible-role: button;
+    accessible-label: texto;
+    accessible-enabled: activo;
+    accessible-action-default => { if (activo) { clicked(); } }
+    HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 16px;
+        Text {
+            text: texto;
+            font-size: principal ? 20px : Tema.chico;
+            font-weight: 600;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            color: principal ? (activo ? white : #4a3d0a) : (activo ? Tema.tinta : #7a7259);
+        }
+    }
+    f := FocusScope {
+        enabled: activo;
+        focus-on-click: false;
+        key-pressed(e) => {
+            if (e.text == " " || e.text == Key.Return) { clicked(); return accept; }
+            reject
+        }
+        t := TouchArea {
+            enabled: activo;
+            mouse-cursor: pointer;
+            clicked => { root.clicked(); }
+        }
+    }
+}
+
+component Casilla inherits Rectangle {
+    in property <Fila> fila;
+    callback alternar();
+    height: 44px;
+    border-radius: 8px;
+    background: t.has-hover ? Tema.encima : transparent;
+    border-width: f.has-focus ? 3px : 0px;
+    border-color: Tema.foco;
+    accessible-role: checkbox;
+    accessible-label: fila.nombre + (fila.nota != "" ? ", " + fila.nota : "");
+    accessible-checked: fila.elegida;
+    accessible-checkable: true;
+    accessible-action-default => { alternar(); }
+    HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 8px;
+        spacing: 12px;
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 24px;
+                height: 24px;
+                border-radius: 6px;
+                border-width: 2px;
+                border-color: Tema.tinta;
+                background: fila.elegida ? Tema.tinta : white;
+                if fila.elegida: Path {
+                    width: 14px;
+                    height: 11px;
+                    viewbox-width: 14;
+                    viewbox-height: 11;
+                    commands: "M 1 5.5 L 5 9.5 L 13 1.5";
+                    stroke: Tema.panel;
+                    stroke-width: 3px;
+                }
+            }
+        }
+        Text {
+            text: fila.nombre;
+            font-size: Tema.texto;
+            font-weight: fila.elegida ? 600 : 400;
+            color: Tema.tinta;
+            vertical-alignment: center;
+            overflow: elide;
+            horizontal-stretch: 1;
+        }
+        if fila.nota != "": Text {
+            text: fila.nota;
+            font-size: Tema.chico;
+            color: Tema.tinta-suave;
+            vertical-alignment: center;
+            horizontal-stretch: 0;
+        }
+    }
+    f := FocusScope {
+        focus-on-click: false;
+        key-pressed(e) => {
+            if (e.text == " " || e.text == Key.Return) { alternar(); return accept; }
+            reject
+        }
+        t := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { alternar(); }
+        }
+    }
+}
+
+component Entrada inherits Rectangle {
+    in property <Indice> dato;
+    in property <bool> activa;
+    callback clicked();
+    border-radius: 6px;
+    background: activa ? Tema.tinta : (t.has-hover ? Tema.panel-encima : transparent);
+    border-width: f.has-focus ? 3px : 0px;
+    border-color: Tema.foco;
+    accessible-role: button;
+    accessible-label: dato.nombre + ", " + dato.elegidas + " elegidas";
+    accessible-action-default => { clicked(); }
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        Text {
+            text: dato.nombre;
+            font-size: Tema.texto;
+            font-weight: activa ? 600 : 400;
+            color: activa ? Tema.panel : Tema.tinta;
+            vertical-alignment: center;
+            overflow: elide;
+            horizontal-stretch: 1;
+        }
+        if dato.elegidas > 0: Text {
+            text: dato.elegidas;
+            font-size: Tema.texto;
+            font-weight: 600;
+            color: activa ? Tema.panel : Tema.tinta;
+            vertical-alignment: center;
+        }
+    }
+    f := FocusScope {
+        focus-on-click: false;
+        key-pressed(e) => {
+            if (e.text == " " || e.text == Key.Return) { clicked(); return accept; }
+            reject
+        }
+        t := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { root.clicked(); }
+        }
+    }
+}
+
+export component Ventana inherits Window {
+    title: "bublestart";
+    icon: @image-url("bublestart.png");
+    preferred-width: 1080px;
+    preferred-height: 720px;
+    min-width: 900px;
+    min-height: 600px;
+    background: Tema.fondo;
+    default-font-family: "Bricolage Grotesque";
+    default-font-size: Tema.texto;
+
+    // Catálogo
+    in property <[Indice]> indice;
+    in property <[Fila]> filas;
+    in property <int> categoria;
+    in property <string> titulo;
+    in property <string> vacio;
+    in property <int> elegidas;
+    in property <int> total;
+    in property <bool> hay-instaladas;
+    in property <bool> sin-winget;
+    in property <string> aviso;
+    in-out property <string> busqueda;
+    // Instalación
+    in property <bool> instalando;
+    in property <[Paso]> pasos;
+    in property <int> terminadas;
+    in property <bool> trabajando;
+    in property <bool> parando;
+    in property <int> a-reintentar;
+    in property <string> resumen;
+
+    callback ir-a(int);
+    callback buscar(string);
+    callback alternar(int);
+    callback elegir-visibles();
+    callback elegir-instaladas();
+    callback guardar-lista();
+    callback instalar();
+    callback parar();
+    callback reintentar();
+    callback volver();
+    callback conseguir-winget();
+
+    HorizontalLayout {
+        Rectangle {
+            width: 300px;
+            background: Tema.panel;
+            VerticalLayout {
+                padding: 24px;
+                padding-top: 16px;
+                spacing: 6px;
+                Text { text: "bublestart"; font-size: Tema.texto; font-weight: 600; color: Tema.tinta; }
+                Text {
+                    text: root.instalando ? root.terminadas : root.elegidas;
+                    font-size: 116px;
+                    font-weight: 800;
+                    letter-spacing: -6px;
+                    color: Tema.tinta;
+                    height: 98px;
+                    vertical-alignment: center;
+                }
+                Text {
+                    text: root.instalando ? "de " + root.pasos.length + (root.pasos.length == 1 ? " app" : " apps")
+                        : (root.elegidas == 1 ? "app para instalar" : "apps para instalar");
+                    font-size: 24px;
+                    font-weight: 800;
+                    color: Tema.tinta;
+                }
+                if !root.instalando: Flickable {
+                    vertical-stretch: 1;
+                    content-height: max(self.height, root.indice.length * 29px);
+                    for dato[i] in root.indice: Entrada {
+                        x: 0px;
+                        y: i * self.height;
+                        width: parent.width;
+                        height: clamp(parent.height / max(1, root.indice.length), 29px, 38px);
+                        dato: dato;
+                        activa: i == root.categoria && root.busqueda == "";
+                        clicked => { root.ir-a(i); }
+                    }
+                }
+                if root.instalando: Text {
+                    vertical-stretch: 1;
+                    text: root.resumen;
+                    color: Tema.tinta;
+                    wrap: word-wrap;
+                    font-size: Tema.texto;
+                }
+                if !root.instalando: Boton {
+                    principal: true;
+                    activo: root.elegidas > 0 && !root.sin-winget;
+                    texto: "Instalar";
+                    clicked => { root.instalar(); }
+                }
+                if !root.instalando: Text {
+                    text: "Al instalar aceptás sus licencias.";
+                    font-size: 14px;
+                    color: #4a3d0a;
+                    wrap: word-wrap;
+                }
+                if root.instalando && root.trabajando: Boton {
+                    principal: true;
+                    activo: !root.parando;
+                    texto: root.parando ? "Termina esta y para" : "Parar";
+                    clicked => { root.parar(); }
+                }
+                if root.instalando && !root.trabajando && root.a-reintentar > 0: Boton {
+                    texto: "Volver al catálogo";
+                    clicked => { root.volver(); }
+                }
+                if root.instalando && !root.trabajando: Boton {
+                    principal: true;
+                    texto: root.a-reintentar > 0 ? "Reintentar " + root.a-reintentar : "Volver al catálogo";
+                    clicked => { if (root.a-reintentar > 0) { root.reintentar(); } else { root.volver(); } }
+                }
+            }
+        }
+
+        if !root.instalando: VerticalLayout {
+            padding: 24px;
+            padding-left: 32px;
+            padding-right: 32px;
+            spacing: 14px;
+            Rectangle {
+                height: 44px;
+                Rectangle { y: parent.height - self.height; height: 3px; background: campo.has-focus ? Tema.foco : Tema.tinta; }
+                if campo.text == "": Text {
+                    x: 0px;
+                    text: "Buscar entre " + root.total + " apps";
+                    color: Tema.tinta-suave;
+                    font-size: Tema.texto;
+                }
+                campo := TextInput {
+                    text <=> root.busqueda;
+                    font-size: Tema.texto;
+                    color: Tema.tinta;
+                    vertical-alignment: center;
+                    single-line: true;
+                    accessible-role: text-input;
+                    accessible-label: "Buscar app";
+                    edited => { root.buscar(self.text); }
+                    key-pressed(e) => {
+                        if (e.text == Key.Escape) { self.text = ""; root.buscar(""); return accept; }
+                        reject
+                    }
+                }
+            }
+            if root.sin-winget: Rectangle {
+                background: Tema.encima;
+                border-radius: 8px;
+                HorizontalLayout {
+                    padding: 14px;
+                    spacing: 16px;
+                    Text {
+                        text: "Falta winget, el instalador de Microsoft que usa bublestart. Actualizá «Instalador de aplicación» en la Store y volvé a abrir.";
+                        wrap: word-wrap;
+                        color: Tema.tinta;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        Boton { texto: "Abrir la Store"; clicked => { root.conseguir-winget(); } }
+                    }
+                }
+            }
+            HorizontalLayout {
+                spacing: 16px;
+                Text {
+                    text: root.titulo;
+                    font-size: Tema.titulo;
+                    font-weight: 800;
+                    color: Tema.tinta;
+                    vertical-alignment: center;
+                    overflow: elide;
+                    horizontal-stretch: 1;
+                }
+                if root.filas.length > 0: Boton { texto: "Marcar o desmarcar todas"; clicked => { root.elegir-visibles(); } }
+            }
+            if root.filas.length == 0: VerticalLayout {
+                vertical-stretch: 1;
+                alignment: start;
+                spacing: 14px;
+                Text { text: root.vacio; wrap: word-wrap; color: Tema.tinta; }
+                if root.busqueda != "": HorizontalLayout {
+                    alignment: start;
+                    Boton { texto: "Limpiar búsqueda"; clicked => { root.busqueda = ""; root.buscar(""); } }
+                }
+            }
+            if root.filas.length > 0: ScrollView {
+                vertical-stretch: 1;
+                property <int> columnas: self.width > 1000px ? 3 : 2;
+                property <length> ancho: (self.width - 16px) / self.columnas;
+                content-width: self.width - 16px;
+                content-height: ceil(root.filas.length / self.columnas) * 44px;
+                for fila[i] in root.filas: Casilla {
+                    x: mod(i, parent.columnas) * parent.ancho;
+                    y: floor(i / parent.columnas) * 44px;
+                    width: parent.ancho - 8px;
+                    fila: fila;
+                    alternar => { root.alternar(fila.id); }
+                }
+            }
+            HorizontalLayout {
+                spacing: 12px;
+                Boton { texto: "Elegir las que ya tengo"; activo: root.hay-instaladas; clicked => { root.elegir-instaladas(); } }
+                Boton { texto: "Guardar lista"; activo: root.elegidas > 0; clicked => { root.guardar-lista(); } }
+                Text {
+                    min-width: 0px;
+                    text: root.aviso;
+                    font-size: Tema.chico;
+                    color: Tema.tinta;
+                    wrap: word-wrap;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                    accessible-role: text;
+                }
+            }
+        }
+
+        if root.instalando: VerticalLayout {
+            Rectangle {
+                height: 88px;
+                background: Tema.tinta;
+                HorizontalLayout {
+                    padding: 24px;
+                    padding-left: 32px;
+                    padding-right: 32px;
+                    spacing: root.pasos.length > 60 ? 1px : 3px;
+                    for paso in root.pasos: Rectangle {
+                        horizontal-stretch: 1;
+                        background: paso.tono == 2 ? paso.color : (paso.tono == 1 ? white : #4a4327);
+                        // La que falló queda a media altura: no depende solo del color.
+                        if paso.tono == 3: Rectangle { y: parent.height / 2; height: parent.height / 2; background: #ff8a7a; }
+                    }
+                }
+            }
+            ScrollView {
+                vertical-stretch: 1;
+                content-width: self.width - 16px;
+                content-height: root.pasos.length * 48px + 24px;
+                for paso[i] in root.pasos: Rectangle {
+                    x: 32px;
+                    y: 12px + i * 48px;
+                    width: parent.width - 80px;
+                    height: 48px;
+                    Rectangle { y: parent.height - 1px; height: 1px; background: Tema.linea; }
+                    HorizontalLayout {
+                        spacing: 20px;
+                        Text {
+                            width: 230px;
+                            text: paso.nombre;
+                            font-weight: paso.tono == 1 ? 800 : 600;
+                            color: paso.tono == 0 || paso.tono == 4 ? Tema.tinta-suave : Tema.tinta;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+                        Text {
+                            horizontal-stretch: 1;
+                            text: paso.detalle;
+                            font-size: Tema.chico;
+                            color: paso.tono == 3 ? Tema.falla : (paso.tono == 1 ? Tema.tinta : Tema.tinta-suave);
+                            vertical-alignment: center;
+                            wrap: word-wrap;
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,32 @@
+<!DOCTYPE html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>1. El mapa del disco</title>
+<link href="https://fonts.googleapis.com/css2?family=Sometype+Mono:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+*{box-sizing:border-box;margin:0}body{background:#0c1330;color:#e8ecff;font:500 15px/1.3 "Sometype Mono",Consolas,monospace;height:100vh;display:grid;grid-template-rows:auto 1fr auto;font-variant-numeric:tabular-nums}
+header{padding:22px 28px 16px;display:flex;justify-content:space-between;align-items:end;gap:24px}
+h1{font-size:30px;line-height:1.1;font-weight:700;letter-spacing:-.03em}
+input{background:#18214a;border:1px solid #6b78b8;color:inherit;font:inherit;padding:0 14px;height:44px;width:230px;border-radius:2px}input::placeholder{color:#aab4e6}
+main{overflow:auto;padding:4px 28px 20px}
+section{display:grid;grid-template-columns:168px 1fr;padding:3px 0}
+h2{font-size:15px;font-weight:600;padding-top:12px;color:var(--c)}
+.b{display:flex;flex-wrap:wrap;gap:3px}
+button{font:inherit;cursor:pointer}
+.b button{height:44px;padding:0 14px;border:0;border-radius:2px;background:#1a2450;color:#d3dafb;box-shadow:inset 0 -4px 0 color-mix(in srgb,var(--c) 45%,#1a2450)}
+.b button:hover{background:#26336b}
+.b button[aria-pressed=true]{background:var(--c);color:#0a1026;font-weight:700;box-shadow:none}
+.b button[aria-pressed=true]::before{content:"✓ "}
+:focus-visible{outline:3px solid #fff;outline-offset:2px}
+footer{background:#060a1e;padding:16px 28px;display:grid;grid-template-columns:1fr auto;gap:28px;align-items:center}
+.m{display:flex;gap:2px;height:28px}.m i{flex:1;background:#1a2450}
+.go{height:52px;padding:0 26px;border:0;border-radius:2px;background:#fff;color:#0a1026;font-weight:700;font-size:18px}
+</style>
+<header><h1>Disco recién formateado.<br>¿Con qué lo llenamos?</h1><input aria-label="Buscar app" placeholder="Buscar app"></header><main></main>
+<footer><div class="m" aria-hidden="true"></div><button class="go"></button></footer>
+<script>
+const C=[["Desarrollo",["Visual Studio Code","Neovim","Git","GitHub CLI","Visual Studio Community","Android Studio","Docker Desktop","WSL","Windows Terminal","PowerShell","Postman","XAMPP","Claude Code"]],["Bases de datos",["Beekeeper Studio","DBeaver"]],["Lenguajes",["Node.js LTS","NVM","Bun","Python 3.14","Rustup","Go",".NET SDK 10","Java 21","Java 17","Java 8"]],["Navegadores",["Brave","Firefox","Chrome","Zen"]],["Comunicación",["Discord","Telegram","Zoom","Teams","Slack"]],["Juegos",["Steam","Epic Games","League of Legends","Valorant","Roblox","Roblox Studio","Minecraft","MSI Afterburner","RivaTuner"]],["Diseño y captura",["Blender","Krita","GIMP","OBS Studio","Bandicam"]],["Música y video",["VLC","Spotify","YouTube Music","Audacity"]],["Oficina y notas",["LibreOffice","Obsidian","Notion","Sigil","Claude"]],["Utilidades",["KeePassXC","Bitwarden","WinRAR","7-Zip","AnyDesk","PowerToys","Everything","ShareX","Visual C++ x64","Visual C++ x86","DirectX"]]];
+const S=new Set(["Visual Studio Code","Neovim","Git","Docker Desktop","Beekeeper Studio","Brave","Discord","Steam"]);
+const apps=n=>n===1?"1 app":n+" apps";
+const H=["#4fb3ff","#ffd23f","#ff7a59","#5ee0a0","#f29bd0","#ff5d6c","#ffa62b","#48dbe0","#c5e062","#d8dcf0"];
+const M=document.querySelector("main"),m=document.querySelector(".m"),g=document.querySelector(".go");
+function foot(){m.innerHTML="";C.forEach(([,a],i)=>a.forEach(x=>{const e=document.createElement("i");if(S.has(x))e.style.background=H[i];m.append(e)}));g.textContent="Instalar "+apps(S.size)}
+C.forEach(([n,a],i)=>{const s=document.createElement("section");s.style.setProperty("--c",H[i]);s.innerHTML=`<h2>${n}</h2><div class="b"></div>`;a.forEach(x=>{const b=document.createElement("button");b.textContent=x;b.setAttribute("aria-pressed",S.has(x));b.onclick=()=>{S.has(x)?S.delete(x):S.add(x);b.setAttribute("aria-pressed",S.has(x));foot()};s.lastChild.append(b)});M.append(s)});foot();
+</script></html>

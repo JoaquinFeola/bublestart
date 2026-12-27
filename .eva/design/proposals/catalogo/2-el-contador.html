@@ -1,0 +1,28 @@
+<!DOCTYPE html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>2. El contador</title>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,600;12..96,800&display=swap" rel="stylesheet">
+<style>
+*{box-sizing:border-box;margin:0}body{height:100vh;display:grid;grid-template-columns:38% 1fr;font:400 17px/1.35 "Bricolage Grotesque","Segoe UI Variable",sans-serif;color:#1b1708;background:#fffdf6}
+aside{background:#ffc21a;padding:26px 30px 30px;display:grid;grid-template-rows:auto auto 1fr auto;overflow:hidden}
+.n{font-size:min(30vw,42vh);line-height:.8;font-weight:800;letter-spacing:-.07em;margin:.06em 0 .12em -.05em;font-variant-numeric:lining-nums}
+aside h1{font-size:18px;font-weight:600}.w{font-size:28px;line-height:1.1;font-weight:800}.l{margin-top:12px;font-size:20px;line-height:1.45;white-space:pre-line}
+button{font:inherit;color:inherit;cursor:pointer}
+.go{height:60px;border:0;border-radius:10px;background:#1b1708;color:#fff;font-size:21px;font-weight:600}
+main{overflow:auto;padding:22px 34px 40px}
+input{width:100%;height:48px;font:inherit;border:0;border-bottom:3px solid #1b1708;background:none;margin-bottom:12px}input::placeholder{color:#6a6143}
+h2{font-size:24px;font-weight:800;margin:20px 0 4px;letter-spacing:-.02em}
+.g{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));column-gap:18px}
+label{display:flex;align-items:center;gap:12px;height:44px;cursor:pointer;border-radius:8px}label:hover{background:#fff0bf}
+label input{appearance:none;flex:none;width:24px;height:24px;margin:0;border:2px solid #1b1708;border-radius:6px;background:#fff}
+label input:checked{background:#1b1708 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M4 10.5l4 4 8-9' fill='none' stroke='%23ffc21a' stroke-width='3'/%3E%3C/svg%3E")}
+label:has(:checked){font-weight:600}:focus-visible{outline:3px solid #0a58d0;outline-offset:2px}
+</style>
+<aside><h1>bublestart</h1><div class="n"></div><div><p class="w"></p><p class="l"></p></div><button class="go">Instalar</button></aside>
+<main><input aria-label="Buscar app" placeholder="Buscar entre 68 apps"></main>
+<script>
+const C=[["Desarrollo",["Visual Studio Code","Neovim","Git","GitHub CLI","Visual Studio Community","Android Studio","Docker Desktop","WSL","Windows Terminal","PowerShell","Postman","XAMPP","Claude Code"]],["Bases de datos",["Beekeeper Studio","DBeaver"]],["Lenguajes",["Node.js LTS","NVM","Bun","Python 3.14","Rustup","Go",".NET SDK 10","Java 21","Java 17","Java 8"]],["Navegadores",["Brave","Firefox","Chrome","Zen"]],["Comunicación",["Discord","Telegram","Zoom","Teams","Slack"]],["Juegos",["Steam","Epic Games","League of Legends","Valorant","Roblox","Roblox Studio","Minecraft","MSI Afterburner","RivaTuner"]],["Diseño y captura",["Blender","Krita","GIMP","OBS Studio","Bandicam"]],["Música y video",["VLC","Spotify","YouTube Music","Audacity"]],["Oficina y notas",["LibreOffice","Obsidian","Notion","Sigil","Claude"]],["Utilidades",["KeePassXC","Bitwarden","WinRAR","7-Zip","AnyDesk","PowerToys","Everything","ShareX","Visual C++ x64","Visual C++ x86","DirectX"]]];
+const S=new Set(["Visual Studio Code","Neovim","Git","Docker Desktop","Beekeeper Studio","Brave","Discord","Steam"]);
+const apps=n=>n===1?"1 app":n+" apps";
+const q=s=>document.querySelector(s);
+function up(){q(".n").textContent=S.size;q(".w").textContent=S.size===1?"app para instalar":"apps para instalar";const a=[...S];q(".l").textContent=a.slice(0,8).join("\n")+(a.length>8?`\ny ${a.length-8} más`:"")}
+C.forEach(([n,a])=>{const h=document.createElement("h2");h.textContent=n;const g=document.createElement("div");g.className="g";a.forEach(x=>{const l=document.createElement("label"),i=document.createElement("input");i.type="checkbox";i.checked=S.has(x);i.onchange=()=>{i.checked?S.add(x):S.delete(x);up()};l.append(i,x);g.append(l)});q("main").append(h,g)});up();
+</script></html>

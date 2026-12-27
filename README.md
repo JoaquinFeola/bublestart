@@ -1,0 +1,65 @@
+# bublestart
+
+App de escritorio para quien acaba de formatear Windows: marcás tus apps en un catálogo por categorías y las instala en su última versión, de a una. Está hecha en Rust, es un solo `.exe` y no necesita ningún otro programa además de winget.
+
+![Catálogo de bublestart](.eva/design/v1/catalogo.png)
+
+## Descargar
+
+En [Releases](https://github.com/JoaquinFeola/bublestart/releases/latest) hay dos versiones:
+
+- `bublestart-…-portable.exe`: se abre sin instalar. Es la que conviene llevar en un pendrive.
+- `bublestart-…-instalador.exe`: la agrega al menú Inicio, sin pedir permiso de administrador.
+
+## Usarla
+
+1. **Antes de formatear**, abrí bublestart, tocá **Elegir las que ya tengo** y después **Guardar lista**. La lista queda en la misma carpeta que la app: copiá `bublestart-lista.txt` y la versión portable a un pendrive.
+2. **Después de formatear**, abrí la versión portable con la lista en la misma carpeta: tus apps aparecen marcadas. Agregá o sacá las que quieras y tocá **Instalar**.
+
+Sin lista también sirve: entrá a cada categoría o usá el buscador. Si marcás una app ya instalada, winget la actualiza.
+
+Windows puede pedir permiso para algunas apps, así que conviene quedarse cerca. NVIDIA App y PSeInt no están en winget: para esas se abre su página oficial. **Parar** espera a que termine la app en curso.
+
+## Requisitos
+
+Windows 10 u 11 de 64 bits, internet y winget, que viene con Windows 11. Si falta, la app lo avisa y abre la Store para conseguirlo.
+
+## Seguridad
+
+- Descarga con winget desde el repositorio de Microsoft o la Microsoft Store. winget compara cada instalador con su huella publicada y, si no coincide, no lo ejecuta. bublestart nunca saltea esa verificación.
+- Llama a winget por su ruta fija y con el ID exacto de cada app. De una lista solo acepta IDs válidos; las direcciones web que no estén en el catálogo se ignoran.
+- El `.exe` no está firmado, así que SmartScreen puede advertir al abrirlo. Cada release incluye `SHA256SUMS.txt` y un comprobante de que se compiló en GitHub a partir de este código: `gh attestation verify archivo.exe --repo JoaquinFeola/bublestart`.
+
+## Consumo
+
+Instala una app por vez. winget y lo que él abre corren con prioridad baja y usan como mucho la mitad del procesador. Los instaladores que piden permiso de administrador los maneja Windows y pueden quedar fuera de ese límite.
+
+## Desarrollo
+
+Hace falta [Rust](https://rustup.rs) 1.95 o posterior y las herramientas de C++ de Visual Studio.
+
+```powershell
+cargo run
+cargo test
+cargo build --release
+```
+
+El ejecutable queda en `target\release\bublestart.exe`.
+
+Para agregar una app, sumá una línea en `src/catalogo.txt` con su nombre y su ID, que se busca con `winget search nombre`. Lo que responde winget en cada instalación queda en `%TEMP%\bublestart`.
+
+### Publicar una versión
+
+Se hace sola al subir a `main`. El comienzo del mensaje de cada commit decide qué pasa:
+
+| Commit | Efecto |
+| --- | --- |
+| `feat: ...` | Sube la versión del medio (0.1.0 → 0.2.0) y publica |
+| `fix: ...` o `perf: ...` | Sube la última (0.1.0 → 0.1.1) y publica |
+| `docs:`, `chore:`, `test:`, `refactor:` | No publica |
+
+GitHub corre los tests, compila, escribe `CHANGELOG.md` y publica los instaladores. Después conviene hacer `git pull`, porque agrega un commit con la versión nueva.
+
+## Licencias
+
+La interfaz usa [Slint](https://slint.dev) bajo su licencia libre de regalías, que pide mostrar esta insignia donde se descargue la app: [![Made with Slint](https://raw.githubusercontent.com/slint-ui/slint/master/logo/MadeWithSlint-logo-light.svg)](https://slint.dev). La tipografía es Bricolage Grotesque, bajo [OFL](ui/fonts/OFL.txt).

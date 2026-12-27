@@ -1,0 +1,3 @@
+# El .exe lleva adentro la biblioteca de Visual C++: un Windows recién formateado no la tiene.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]
