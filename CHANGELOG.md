@@ -1,5 +1,10 @@
 # Cambios
 
+## 0.4.0 · 2026-12-27
+
+### Nuevo
+
+- Un solo permiso para instalar varias apps, avance con porcentaje y pestaña Instaladas para desinstalar
 ## 0.3.0 · 2026-12-27
 
 ### Nuevo
