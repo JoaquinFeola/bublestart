@@ -1,5 +1,10 @@
 # Cambios
 
+## 0.5.0 · 2026-12-27
+
+### Nuevo
+
+- Actualiza las apps instaladas que tienen una versión nueva, de a una o todas juntas
 ## 0.4.0 · 2026-12-27
 
 ### Nuevo
