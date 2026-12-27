@@ -1,5 +1,10 @@
 # Cambios
 
+## 0.3.0 · 2026-12-27
+
+### Nuevo
+
+- Avisa cuando hay una versión nueva y la descarga desde la misma app
 ## 0.2.0 · 2026-12-27
 
 ### Nuevo
