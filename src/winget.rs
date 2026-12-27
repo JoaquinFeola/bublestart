@@ -52,6 +52,23 @@ pub fn args_desinstalar(origen: &Origen) -> Option<Vec<&str>> {
     ])
 }
 
+/// Pregunta si una app sigue instalada: termina bien si está y con `no_la_encuentra` si no.
+pub fn args_comprobar(origen: &Origen) -> Option<Vec<&str>> {
+    let (id, fuente) = match origen {
+        Origen::Winget(id) => (id, "winget"),
+        Origen::Tienda(id) => (id, "msstore"),
+        Origen::Web(_) => return None,
+    };
+    Some(vec!["list", "--id", id, "--exact", "--source", fuente, "--accept-source-agreements", "--disable-interactivity"])
+}
+
+/// Un .msi instalado para toda la PC no pide permiso por su cuenta: falla con uno de estos códigos de Windows
+/// Installer, que winget escribe al final. Chrome es uno de esos.
+pub fn falto_permiso(salida: &str) -> bool {
+    let codigo = salida.split(|c: char| !c.is_ascii_digit()).rfind(|n| !n.is_empty());
+    matches!(codigo, Some("1603" | "1730" | "1925"))
+}
+
 /// Dónde queda lo que responde winget al instalar esa app.
 pub fn registro(carpeta: &Path, origen: &Origen) -> PathBuf {
     carpeta.join(format!("{}.log", origen.texto().replace(':', "-")))
@@ -183,6 +200,16 @@ mod tests {
         assert_eq!(args[..6], ["uninstall", "--id", "Valve.Steam", "--exact", "--source", "winget"]);
         assert!(!args.iter().any(|a| ["--all", "--force", "--purge"].contains(a)));
         assert_eq!(args_desinstalar(&Origen::Web("https://x".into())), None);
+        assert_eq!(args_comprobar(&origen).unwrap()[..6], ["list", "--id", "Valve.Steam", "--exact", "--source", "winget"]);
+    }
+
+    #[test]
+    fn distingue_la_falta_de_permiso_de_otras_fallas() {
+        assert!(falto_permiso("Found Google Chrome [Google.Chrome]\r\nUninstall failed with exit code: 1603\r\n"));
+        assert!(falto_permiso("Error al desinstalar; código de salida: 1730"));
+        for otra in ["", "Uninstall failed with exit code: 19", "Encontrado App 1603 [A.B]\ncódigo de salida: 2", "código: 16030"] {
+            assert!(!falto_permiso(otra), "{otra}");
+        }
     }
 
     #[test]

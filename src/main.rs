@@ -11,7 +11,7 @@ mod winget;
 
 use actualizacion::Version;
 use avance::Medidor;
-use ayudante::{Ayudante, Respuesta};
+use ayudante::{Accion, Ayudante, Respuesta};
 use catalogo::{Catalogo, Origen};
 use cola::{Cola, Estado};
 use sistema::{Tarea, lanzar};
@@ -38,6 +38,20 @@ struct Instalacion {
     medidor: Medidor,
 }
 
+/// La app que se está desinstalando.
+struct Baja {
+    app: usize,
+    etapa: Etapa,
+}
+
+enum Etapa {
+    Sacando(Tarea),
+    /// El desinstalador necesitaba permiso: lo corre el ayudante.
+    ConPermiso(Ayudante),
+    /// Avisó una falla: se le pregunta a winget si la app sigue estando.
+    Comprobando(Tarea),
+}
+
 /// En qué anda la búsqueda de una versión nueva de bublestart.
 enum Novedad {
     Ninguna,
@@ -57,8 +71,7 @@ struct Programa {
     instalacion: Option<Instalacion>,
     ayudante: Option<Ayudante>,
     sin_permiso: bool,
-    /// La app que se está desinstalando.
-    baja: Option<(usize, Tarea)>,
+    baja: Option<Baja>,
     por_confirmar: Option<usize>,
     pasos: Vec<Paso>,
     consulta: Option<Tarea>,
@@ -305,7 +318,7 @@ impl Programa {
             Some(ayudante) if con_permiso => {
                 // Que no se lea el registro de una instalación anterior mientras el ayudante arranca.
                 let _ = std::fs::remove_file(&salida);
-                ayudante.instalar(origen);
+                ayudante.hacer(Accion::Instalar, origen);
                 None
             }
             _ => Some(lanzar(self.winget.as_deref(), &winget::args_instalar(origen).unwrap_or_default(), salida)?),
@@ -337,31 +350,73 @@ impl Programa {
         let Some(args) = winget::args_desinstalar(&app.origen) else { return desde_windows(&app.nombre) };
         match lanzar(self.winget.as_deref(), &args, self.carpeta.join("desinstalar.log")) {
             Ok(tarea) => {
-                self.baja = Some((i, tarea));
+                self.baja = Some(Baja { app: i, etapa: Etapa::Sacando(tarea) });
                 String::new()
             }
             Err(e) => format!("No se pudo abrir winget: {e}"),
         }
     }
 
-    /// Si terminó de desinstalar, lo que hay que contar.
+    /// Avanza la desinstalación. Si cambió algo, lo que hay que contar.
     fn revisar_baja(&mut self) -> Option<String> {
-        let (i, tarea) = self.baja.as_mut()?;
-        let codigo = match tarea.proceso.try_wait() {
-            Ok(None) => return None,
-            Ok(Some(estado)) => estado.code().unwrap_or(-1),
-            Err(_) => -1,
+        let Baja { app: i, etapa } = self.baja.as_mut()?;
+        let (respuesta, salida) = match etapa {
+            Etapa::Sacando(tarea) | Etapa::Comprobando(tarea) => match tarea.proceso.try_wait() {
+                Ok(None) => return None,
+                Ok(Some(estado)) => (Respuesta::Codigo(estado.code().unwrap_or(-1)), Some(tarea.salida.clone())),
+                Err(_) => (Respuesta::Perdido, None),
+            },
+            Etapa::ConPermiso(ayudante) => (ayudante.revisar(), None),
+        };
+        let codigo = match respuesta {
+            Respuesta::Todavia => return None,
+            Respuesta::Codigo(codigo) => codigo,
+            Respuesta::Perdido | Respuesta::SinPermiso => -1,
         };
         let app = &mut self.catalogo.apps[*i];
-        self.baja = None;
+        let sigue = format!("{} sigue instalada", app.nombre);
+        if respuesta == Respuesta::SinPermiso {
+            self.baja = None;
+            return Some(format!("{sigue}: para sacarla hace falta el permiso de administrador."));
+        }
+        if matches!(etapa, Etapa::Comprobando(_)) {
+            self.baja = None;
+            if winget::no_la_encuentra(codigo) {
+                app.instalada = false;
+                return Some(format!("Se desinstaló {}.", app.nombre));
+            }
+            return Some(format!("{sigue}: su desinstalador falló o se canceló. Si la tenés abierta, cerrala y probá de nuevo."));
+        }
         if winget::no_la_encuentra(codigo) {
+            self.baja = None;
             return Some(desde_windows(&app.nombre));
         }
-        if winget::interpretar(codigo) != Fin::Lista {
-            return Some(format!("{} sigue instalada: se canceló o está abierta. Cerrala y probá de nuevo.", app.nombre));
+        if winget::interpretar(codigo) == Fin::Lista {
+            self.baja = None;
+            app.instalada = false;
+            return Some(format!("Se desinstaló {}.", app.nombre));
         }
-        app.instalada = false;
-        Some(format!("Se desinstaló {}.", app.nombre))
+        let texto = salida.and_then(|s| std::fs::read(s).ok()).unwrap_or_default();
+        if winget::falto_permiso(&String::from_utf8_lossy(&texto))
+            && ayudante::hace_falta()
+            && let Some(mut ayudante) = Ayudante::pedir()
+        {
+            ayudante.hacer(Accion::Desinstalar, &app.origen);
+            *etapa = Etapa::ConPermiso(ayudante);
+            return Some(format!("Windows te pide permiso para desinstalar {}.", app.nombre));
+        }
+        // Algunos desinstaladores, como el de Vivaldi, avisan una falla aunque hayan sacado la app.
+        let args = winget::args_comprobar(&app.origen).unwrap_or_default();
+        match lanzar(self.winget.as_deref(), &args, self.carpeta.join("comprobar.log")) {
+            Ok(tarea) => {
+                *etapa = Etapa::Comprobando(tarea);
+                None
+            }
+            Err(e) => {
+                self.baja = None;
+                Some(format!("No se pudo comprobar si se desinstaló: {e}"))
+            }
+        }
     }
 
     fn visibles(&self) -> Vec<usize> {
@@ -400,7 +455,7 @@ impl Programa {
         ui.set_se_puede_elegir(visibles.iter().any(|&i| !c.apps[i].instalada));
         ui.set_filas(modelo(visibles.into_iter().map(|i| {
             let app = &c.apps[i];
-            let desinstalando = self.baja.as_ref().is_some_and(|(b, _)| *b == i);
+            let desinstalando = self.baja.as_ref().is_some_and(|b| b.app == i);
             let nota = match &app.origen {
                 _ if desinstalando => "Desinstalando",
                 Origen::Web(_) if !app.instalada => "abre su página",
@@ -512,10 +567,14 @@ fn desde_windows(nombre: &str) -> String {
     format!("winget no puede desinstalar {nombre}. Se abrió la configuración de Windows para que lo hagas desde ahí.")
 }
 
-/// Lo que corre la copia con permiso de administrador: instala una app y devuelve el código de winget.
-fn instalar_con_permiso(origen: &Origen) -> i32 {
-    let salida = winget::registro(&std::env::temp_dir().join("bublestart"), origen);
-    let args = winget::args_instalar(origen).unwrap_or_default();
+/// Lo que corre la copia con permiso de administrador: instala o desinstala una app y devuelve el código de winget.
+fn hacer_con_permiso(accion: Accion, origen: &Origen) -> i32 {
+    let carpeta = std::env::temp_dir().join("bublestart");
+    let (args, salida) = match accion {
+        Accion::Instalar => (winget::args_instalar(origen), winget::registro(&carpeta, origen)),
+        Accion::Desinstalar => (winget::args_desinstalar(origen), carpeta.join("desinstalar.log")),
+    };
+    let args = args.unwrap_or_default();
     let estado = lanzar(winget::ruta().as_deref(), &args, salida).and_then(|mut t| t.proceso.wait());
     estado.ok().and_then(|e| e.code()).unwrap_or(-1)
 }
@@ -536,7 +595,7 @@ fn modelo<T: Clone + 'static>(datos: impl Iterator<Item = T>) -> ModelRc<T> {
 }
 
 fn main() -> Result<(), slint::PlatformError> {
-    if ayudante::es_ayudante(instalar_con_permiso) {
+    if ayudante::es_ayudante(hacer_con_permiso) {
         return Ok(());
     }
     let ui = Ventana::new()?;

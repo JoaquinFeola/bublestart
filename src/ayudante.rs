@@ -1,6 +1,6 @@
 //! Un solo permiso de administrador para toda la fila. La ventana sigue sin privilegios: abre otra copia
-//! de bublestart con permiso, sin ventana, que solo sabe instalar una app del origen que le pasan.
-//! Hablan por una tubería con nombre: va `Valve.Steam`, vuelve el código de salida de winget.
+//! de bublestart con permiso, sin ventana, que solo sabe instalar o desinstalar una app del origen que le pasan.
+//! Hablan por una tubería con nombre: va `instalar Valve.Steam`, vuelve el código de salida de winget.
 
 use crate::catalogo::Origen;
 use crate::instaladas::ancha;
@@ -47,6 +47,29 @@ pub fn hace_falta() -> bool {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Accion {
+    Instalar,
+    Desinstalar,
+}
+
+impl Accion {
+    fn texto(self) -> &'static str {
+        match self {
+            Self::Instalar => "instalar",
+            Self::Desinstalar => "desinstalar",
+        }
+    }
+}
+
+/// Lee un pedido. Solo vale una acción conocida y una app de winget o de la Store.
+fn leer_pedido(linea: &str) -> Option<(Accion, Origen)> {
+    let (accion, origen) = linea.split_once(' ')?;
+    let accion = [Accion::Instalar, Accion::Desinstalar].into_iter().find(|a| a.texto() == accion)?;
+    let origen = Origen::leer(origen).filter(|o| !matches!(o, Origen::Web(_)))?;
+    Some((accion, origen))
+}
+
 #[derive(Debug, PartialEq)]
 pub enum Respuesta {
     Todavia,
@@ -57,12 +80,12 @@ pub enum Respuesta {
 }
 
 /// Si esta copia se abrió para pedir el permiso o para atender, hace eso y devuelve `true`.
-pub fn es_ayudante(instalar: impl FnMut(&Origen) -> i32) -> bool {
+pub fn es_ayudante(hacer: impl FnMut(Accion, &Origen) -> i32) -> bool {
     let mut opciones = std::env::args().skip(1);
     let (opcion, nombre) = (opciones.next().unwrap_or_default(), opciones.next().unwrap_or_default());
     match opcion.as_str() {
         PEDIR => mostrar_permiso(&nombre),
-        ATENDER => atender(&nombre, instalar),
+        ATENDER => atender(&nombre, hacer),
         _ => return false,
     }
     true
@@ -142,8 +165,8 @@ impl Ayudante {
         self.conectado
     }
 
-    pub fn instalar(&mut self, origen: &Origen) {
-        self.por_enviar = format!("{}\n", origen.texto());
+    pub fn hacer(&mut self, accion: Accion, origen: &Origen) {
+        self.por_enviar = format!("{} {}\n", accion.texto(), origen.texto());
     }
 
     /// Mira si contestó, sin esperar. También manda el pedido apenas el ayudante termina de abrir.
@@ -209,7 +232,7 @@ fn ruta(nombre: &str) -> String {
 
 /// El lado con permiso: atiende pedidos hasta que la ventana cierra la tubería.
 /// Lo que llega se valida igual que una lista ajena; cualquier otra cosa corta la charla.
-fn atender(nombre: &str, mut instalar: impl FnMut(&Origen) -> i32) {
+fn atender(nombre: &str, mut hacer: impl FnMut(Accion, &Origen) -> i32) {
     if nombre.is_empty() || !nombre.bytes().all(|b| b.is_ascii_digit() || b == b'-') {
         return;
     }
@@ -221,10 +244,8 @@ fn atender(nombre: &str, mut instalar: impl FnMut(&Origen) -> i32) {
         .open(ruta(nombre));
     let Ok(tuberia) = abierta else { return };
     for linea in BufReader::new(&tuberia).lines() {
-        let Some(origen @ (Origen::Winget(_) | Origen::Tienda(_))) = linea.ok().and_then(|l| Origen::leer(&l)) else {
-            return;
-        };
-        let codigo = instalar(&origen);
+        let Some((accion, origen)) = linea.ok().and_then(|l| leer_pedido(&l)) else { return };
+        let codigo = hacer(accion, &origen);
         if (&tuberia).write_all(format!("{codigo}\n").as_bytes()).is_err() {
             return;
         }
@@ -238,7 +259,7 @@ mod tests {
     use std::thread::{sleep, spawn};
     use std::time::Duration;
 
-    /// Un ayudante de mentira en un hilo. Devuelve también lo que le pidieron instalar.
+    /// Un ayudante de mentira en un hilo. Devuelve también lo que le pidieron.
     fn de_mentira(codigos: Vec<i32>) -> (Ayudante, mpsc::Receiver<String>) {
         let (envia, recibe) = mpsc::channel();
         let ayudante = Ayudante::abrir(|nombre| {
@@ -246,8 +267,8 @@ mod tests {
             let hilo = spawn(move || {
                 sleep(Duration::from_millis(50));
                 let mut codigos = codigos.into_iter();
-                atender(&nombre, |o| {
-                    envia.send(o.texto()).unwrap();
+                atender(&nombre, |accion, o| {
+                    envia.send(format!("{} {}", accion.texto(), o.texto())).unwrap();
                     codigos.next().unwrap()
                 });
             });
@@ -267,32 +288,32 @@ mod tests {
     }
 
     #[test]
-    fn instala_varias_con_un_solo_ayudante() {
+    fn atiende_varias_con_un_solo_ayudante() {
         let (mut a, pedidos) = de_mentira(vec![0, -1978335189]);
-        a.instalar(&Origen::Winget("Valve.Steam".into()));
+        a.hacer(Accion::Instalar, &Origen::Winget("Valve.Steam".into()));
         assert_eq!(a.revisar(), Respuesta::Todavia, "todavía no se conectó");
         assert_eq!(esperar(&mut a), Respuesta::Codigo(0));
-        a.instalar(&Origen::Tienda("9NKSQGP7F2NH".into()));
+        a.hacer(Accion::Desinstalar, &Origen::Tienda("9NKSQGP7F2NH".into()));
         assert_eq!(esperar(&mut a), Respuesta::Codigo(-1978335189));
         drop(a);
-        assert_eq!(pedidos.iter().collect::<Vec<_>>(), ["Valve.Steam", "tienda:9NKSQGP7F2NH"], "termina al cerrar");
+        assert_eq!(pedidos.iter().collect::<Vec<_>>(), ["instalar Valve.Steam", "desinstalar tienda:9NKSQGP7F2NH"], "termina al cerrar");
     }
 
     #[test]
     fn no_acepta_nada_que_no_sea_una_app() {
-        for malo in ["web:https://x.com/a.exe", "cmd /c calc", "--override x"] {
+        for malo in ["instalar web:https://x.com/a.exe", "Valve.Steam", "cmd /c calc", "instalar --override", "desinstalar a b"] {
             let (mut a, pedidos) = de_mentira(vec![]);
             a.por_enviar = format!("{malo}\n");
             assert_eq!(esperar(&mut a), Respuesta::Perdido, "{malo}");
             assert_eq!(pedidos.iter().count(), 0);
         }
-        atender(r"..\otra", |_| unreachable!());
+        atender(r"..\otra", |_, _| unreachable!());
     }
 
     #[test]
     fn avisa_si_no_dieron_el_permiso() {
         let mut a = Ayudante::abrir(|_| Some(spawn(|| {}).into_raw_handle().cast())).unwrap();
-        a.instalar(&Origen::Winget("Valve.Steam".into()));
+        a.hacer(Accion::Instalar, &Origen::Winget("Valve.Steam".into()));
         assert_eq!(esperar(&mut a), Respuesta::SinPermiso);
         assert!(!a.conectado() && Ayudante::abrir(|_| None).is_none());
     }

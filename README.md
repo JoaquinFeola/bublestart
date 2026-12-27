@@ -30,7 +30,7 @@ NVIDIA App y PSeInt no están en winget: para esas se abre su página oficial. *
 
 ### Apps instaladas
 
-Las que ya están en la PC aparecen con un tilde fijo, en su categoría y juntas en **Instaladas**. **Desinstalar** pide confirmación en la misma fila y corre el desinstalador de la app; si winget no puede con alguna, se abre la configuración de Windows.
+Las que ya están en la PC aparecen con un tilde fijo, en su categoría y juntas en **Instaladas**. **Desinstalar** pide confirmación en la misma fila y corre el desinstalador de la app. Las que están instaladas para toda la PC, como Chrome, necesitan el permiso de administrador y Windows lo pide en ese momento. Si winget no puede con alguna, se abre la configuración de Windows.
 
 En **Instaladas**, las que tienen una versión nueva van primero y dicen cuál salió. **Actualizar** pone al día esa app y, si hay más de una, el botón de arriba las actualiza todas con un solo permiso. Conviene cerrarlas antes. Nada se actualiza sin que lo pidas. Las apps de la Microsoft Store no aparecen con ese botón: las actualiza la Store.
 
@@ -48,7 +48,7 @@ Windows 10 u 11 de 64 bits, internet y winget, que viene con Windows 11. Si falt
 
 - Descarga con winget desde el repositorio de Microsoft o la Microsoft Store. winget compara cada instalador con su huella publicada y, si no coincide, no lo ejecuta. bublestart nunca saltea esa verificación.
 - Llama a winget por su ruta fija y con el ID exacto de cada app. De una lista solo acepta IDs válidos; las direcciones web que no estén en el catálogo se ignoran.
-- La ventana corre sin permiso de administrador. Al instalar varias apps, el permiso lo recibe otra copia de bublestart, sin ventana, que solo acepta IDs válidos para instalar con winget y se cierra al terminar la tanda. Las apps que se abren solas al instalarse pueden quedar abiertas como administrador hasta que las cierres.
+- La ventana corre sin permiso de administrador. Al instalar varias apps, o al desinstalar una que lo necesita, el permiso lo recibe otra copia de bublestart, sin ventana, que solo acepta IDs válidos para instalar o desinstalar con winget y se cierra al terminar. Las apps que se abren solas al instalarse pueden quedar abiertas como administrador hasta que las cierres.
 - Para actualizarse descarga solo por HTTPS desde las releases de este repositorio y compara el archivo con `SHA256SUMS.txt`; si no coincide, no lo usa. Usa el `curl.exe` de Windows. Aparte de eso y de lo que hace winget, solo le pregunta al servidor de cada app cuánto pesa la descarga. No envía datos tuyos.
 - El `.exe` no está firmado, así que SmartScreen puede advertir al abrirlo. Cada release incluye `SHA256SUMS.txt` y un comprobante de que se compiló en GitHub a partir de este código: `gh attestation verify archivo.exe --repo JoaquinFeola/bublestart`.
 

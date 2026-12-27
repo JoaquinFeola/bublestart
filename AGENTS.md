@@ -7,7 +7,7 @@ App de escritorio para Windows en Rust + Slint (dibujado por software). Instala 
 - `src/winget.rs`: argumentos, códigos de salida y fases. `cola.rs`: orden de instalación.
 - `src/sistema.rs`: límites de CPU y prioridad. `instaladas.rs`: registro de Windows.
 - `src/actualizacion.rs`: versión nueva de bublestart (buscar, verificar, reemplazar el .exe). Depende de los nombres `bublestart-x.y.z-portable.exe` y `SHA256SUMS.txt` de la release: no cambiarlos.
-- `src/ayudante.rs`: el permiso único. Otra copia del .exe corre como administrador y recibe IDs por una tubería; la ventana nunca corre elevada.
+- `src/ayudante.rs`: el permiso único. Otra copia del .exe corre como administrador y recibe `instalar ID` o `desinstalar ID` por una tubería; la ventana nunca corre elevada.
 - `src/avance.rs`: porcentaje de la app en curso, por el tamaño de lo que baja winget.
 - `src/main.rs`: une todo con `ui/app.slint`.
 

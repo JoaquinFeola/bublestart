@@ -17,3 +17,4 @@
 - 2026-12-27 · Guardar lista incluye las instaladas; se quitó "Elegir las que ya tengo" · Claude · Con el tilde fijo ya no tenía sentido
 - 2026-12-27 · Barra continua con porcentaje; el tramo de instalación se estima por tiempo · user / Claude · No quiere un diseño anticuado, y los instaladores no informan su avance
 - 2026-12-27 · Actualizar por app y todas juntas, en Instaladas; las de la Store quedan afuera · user / Claude · Con el tilde fijo no se podían actualizar, y la Store ya actualiza las suyas
+- 2026-12-27 · El ayudante con permiso también desinstala, solo cuando el intento común falla por falta de permiso · Claude · Los .msi de toda la PC, como Chrome, no piden permiso solos
