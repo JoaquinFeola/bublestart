@@ -47,6 +47,12 @@ pub fn curl() -> Option<PathBuf> {
 /// `-q` va primero para que un .curlrc del usuario no cambie nada, y solo se permite https.
 const COMUNES: [&str; 7] = ["-q", "--silent", "--fail", "--proto", "=https", "--proto-redir", "=https"];
 
+/// Pregunta el tamaño de un archivo sin bajarlo.
+pub fn args_medir(url: &str) -> Vec<String> {
+    let propios = ["--head", "--location", "--max-time", "15", "--url", url];
+    COMUNES.iter().chain(&propios).map(|a| a.to_string()).collect()
+}
+
 /// La última versión sale de la redirección de la página: la API de GitHub limita las consultas por IP.
 pub fn args_buscar() -> Vec<String> {
     let propios = ["--max-time", "15", "--output", "NUL", "--write-out", "%{redirect_url}", PAGINA];

@@ -11,3 +11,8 @@
 - 2026-12-27 · Aviso de versión nueva al abrir, con descarga dentro de la app; nunca se actualiza sola · user · No tener que ir a GitHub a buscarla
 - 2026-12-27 · Descarga con curl.exe de Windows y huella con BCrypt; un solo camino (reemplazar el .exe) para portable e instalada · Claude · Sin dependencias ni hilos nuevos
 - 2026-12-27 · Sin información de depuración de bibliotecas y LTO "thin" en local, "fat" solo al publicar · Claude · target/debug pasó de 7,7 a 1,7 GB y recompilar la versión final de unos 80 a 29 s
+- 2026-12-27 · Un solo permiso de administrador por tanda · user · Instalar en masa con un permiso por app es molesto
+- 2026-12-27 · El permiso lo recibe un ayudante sin ventana, no la app entera · Claude · Menos superficie con privilegios, y las apps que rechazan administrador (Spotify) se instalan igual
+- 2026-12-27 · Las instaladas van con tilde fijo y Desinstalar; ya no se pueden marcar para actualizar · user · Se ve qué hay en la PC
+- 2026-12-27 · Guardar lista incluye las instaladas; se quitó "Elegir las que ya tengo" · Claude · Con el tilde fijo ya no tenía sentido
+- 2026-12-27 · Barra continua con porcentaje; el tramo de instalación se estima por tiempo · user / Claude · No quiere un diseño anticuado, y los instaladores no informan su avance

@@ -112,22 +112,32 @@ impl Catalogo {
         (0..self.apps.len()).filter(|&i| self.apps[i].elegida).collect()
     }
 
+    pub fn instaladas(&self) -> Vec<usize> {
+        (0..self.apps.len()).filter(|&i| self.apps[i].instalada).collect()
+    }
+
+    /// Una app instalada no se puede elegir: ya no hay nada que instalar.
+    pub fn marcar_instalada(&mut self, i: usize) {
+        self.apps[i].instalada = true;
+        self.apps[i].elegida = false;
+    }
+
     /// Apps cuyo nombre contiene el texto, sin distinguir mayúsculas ni acentos.
     pub fn filtrar(&self, texto: &str) -> Vec<usize> {
         let buscado = plano(texto.trim());
         (0..self.apps.len()).filter(|&i| plano(&self.apps[i].nombre).contains(&buscado)).collect()
     }
 
-    pub fn escribir_lista(&self) -> String {
+    pub fn escribir_lista(&self, incluir: impl Fn(&App) -> bool) -> String {
         let mut texto = String::from("# Lista de bublestart. Dejá este archivo junto a bublestart.exe.\r\n");
-        for app in self.apps.iter().filter(|a| a.elegida) {
+        for app in self.apps.iter().filter(|a| incluir(a)) {
             texto.push_str(&app.origen.texto());
             texto.push_str("\r\n");
         }
         texto
     }
 
-    /// Marca las apps de una lista guardada. Las direcciones web solo valen si ya están en el catálogo.
+    /// Marca las apps de una lista guardada, salvo las que ya están instaladas. Las direcciones web solo valen si ya están en el catálogo.
     pub fn leer_lista(&mut self, texto: &str) {
         for linea in texto.trim_start_matches('\u{feff}').lines().map(str::trim) {
             let Some(origen) = Origen::leer(linea) else { continue };
@@ -136,7 +146,7 @@ impl Catalogo {
                 continue;
             }
             let i = self.buscar_o_agregar(origen);
-            self.apps[i].elegida = true;
+            self.apps[i].elegida = !self.apps[i].instalada;
         }
     }
 }
@@ -190,9 +200,24 @@ mod tests {
             a.apps[i].elegida = true;
         }
         let mut b = Catalogo::cargar();
-        b.leer_lista(&a.escribir_lista());
+        b.leer_lista(&a.escribir_lista(|app| app.elegida));
         assert_eq!(b.elegidas().len(), 3);
         assert_eq!(b.apps.last().unwrap().nombre, "Alguien.OtraApp");
+    }
+
+    #[test]
+    fn lo_instalado_va_a_la_lista_pero_no_se_vuelve_a_elegir() {
+        let mut a = Catalogo::cargar();
+        a.leer_lista("Valve.Steam\nGit.Git");
+        let steam = a.buscar_o_agregar(Origen::leer("Valve.Steam").unwrap());
+        a.marcar_instalada(steam);
+        assert_eq!((a.elegidas().len(), a.instaladas()), (1, vec![steam]));
+        let lista = a.escribir_lista(|app| app.elegida || app.instalada);
+        a.leer_lista(&lista);
+        assert_eq!(a.elegidas().len(), 1, "en esta PC ya está");
+        let mut otra = Catalogo::cargar();
+        otra.leer_lista(&lista);
+        assert_eq!(otra.elegidas().len(), 2, "en la PC nueva hay que instalarla");
     }
 
     #[test]

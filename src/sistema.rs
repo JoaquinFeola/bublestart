@@ -1,14 +1,45 @@
-//! Lo que evita que instalar trabe la PC, y abrir páginas en el navegador.
+//! Lanzar programas sin trabar la PC, y abrir páginas en el navegador.
 
 use crate::instaladas::ancha;
 use std::os::windows::io::AsRawHandle;
-use std::process::Child;
+use std::ffi::OsStr;
+use std::fs::File;
+use std::os::windows::process::CommandExt;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
 use std::ptr::{null, null_mut};
 use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
 use windows_sys::Win32::System::JobObjects::*;
 use windows_sys::Win32::System::Threading::BELOW_NORMAL_PRIORITY_CLASS;
 use windows_sys::Win32::UI::Shell::ShellExecuteW;
 use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+pub struct Tarea {
+    pub proceso: Child,
+    pub salida: PathBuf,
+    /// No se lee: al soltar la tarea se quitan los límites.
+    pub _freno: Option<Freno>,
+}
+
+/// Lanza un programa sin ventana y con su salida a un archivo: así no hace falta un hilo que la lea.
+pub fn lanzar<A: AsRef<OsStr>>(programa: Option<&Path>, args: &[A], salida: PathBuf) -> std::io::Result<Tarea> {
+    let programa = programa.ok_or(std::io::ErrorKind::NotFound)?;
+    if let Some(carpeta) = salida.parent() {
+        std::fs::create_dir_all(carpeta)?;
+    }
+    let archivo = File::create(&salida)?;
+    let proceso = Command::new(programa)
+        .args(args)
+        .stdin(Stdio::null())
+        .stderr(archivo.try_clone()?)
+        .stdout(archivo)
+        .creation_flags(CREATE_NO_WINDOW)
+        .spawn()?;
+    let _freno = Freno::poner(&proceso);
+    Ok(Tarea { proceso, salida, _freno })
+}
 
 /// Grupo de procesos con prioridad baja y como mucho la mitad del procesador.
 /// Al soltarlo quita los límites: una app que el instalador dejó abierta no tiene que seguir frenada.
@@ -76,8 +107,6 @@ pub fn abrir(url: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::os::windows::process::CommandExt;
-    use std::process::{Command, Stdio};
     use windows_sys::Win32::System::Threading::{GetPriorityClass, NORMAL_PRIORITY_CLASS};
 
     #[test]

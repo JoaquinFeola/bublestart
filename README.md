@@ -4,7 +4,9 @@
 
 App de escritorio para quien acaba de formatear Windows: marcás tus apps en un catálogo por categorías y las instala en su última versión, de a una. Está hecha en Rust, es un solo `.exe` y no necesita ningún otro programa además de winget.
 
-![Catálogo de bublestart](.eva/design/v1/catalogo.png)
+![Catálogo de bublestart](.eva/design/v2/catalogo.png)
+
+![Una instalación en curso](.eva/design/v2/instalacion.png)
 
 ## Descargar
 
@@ -15,12 +17,20 @@ En [Releases](https://github.com/JoaquinFeola/bublestart/releases/latest) hay do
 
 ## Usarla
 
-1. **Antes de formatear**, abrí bublestart, tocá **Elegir las que ya tengo** y después **Guardar lista**. La lista queda en la misma carpeta que la app: copiá `bublestart-lista.txt` y la versión portable a un pendrive.
+1. **Antes de formatear**, abrí bublestart y tocá **Guardar lista**. Anota las apps que ya tenés instaladas y las que hayas marcado, y queda en la misma carpeta que la app: copiá `bublestart-lista.txt` y la versión portable a un pendrive.
 2. **Después de formatear**, abrí la versión portable con la lista en la misma carpeta: tus apps aparecen marcadas. Agregá o sacá las que quieras y tocá **Instalar**.
 
-Sin lista también sirve: entrá a cada categoría o usá el buscador. Si marcás una app ya instalada, winget la actualiza.
+Sin lista también sirve: entrá a cada categoría o usá el buscador.
 
-Windows puede pedir permiso para algunas apps, así que conviene quedarse cerca. NVIDIA App y PSeInt no están en winget: para esas se abre su página oficial. **Parar** espera a que termine la app en curso.
+Si marcás más de una app, Windows pide permiso de administrador una sola vez, al empezar, y vale para toda la tanda. Si decís que no, igual sigue: Windows va a preguntar por cada app que lo necesite. En una cuenta sin permisos de administrador también pregunta por cada una.
+
+Mientras instala se ve el porcentaje total y qué está haciendo cada app. Lo descargado es un dato real; el tramo final, cuando corre el instalador, se estima por tiempo porque los instaladores no dicen cuánto les falta.
+
+NVIDIA App y PSeInt no están en winget: para esas se abre su página oficial. **Parar** espera a que termine la app en curso.
+
+### Apps instaladas
+
+Las que ya están en la PC aparecen con un tilde fijo, en su categoría y juntas en **Instaladas**. **Desinstalar** pide confirmación en la misma fila y corre el desinstalador de la app; si winget no puede con alguna, se abre la configuración de Windows. bublestart no actualiza apps ya instaladas.
 
 ### Actualizar bublestart
 
@@ -36,12 +46,13 @@ Windows 10 u 11 de 64 bits, internet y winget, que viene con Windows 11. Si falt
 
 - Descarga con winget desde el repositorio de Microsoft o la Microsoft Store. winget compara cada instalador con su huella publicada y, si no coincide, no lo ejecuta. bublestart nunca saltea esa verificación.
 - Llama a winget por su ruta fija y con el ID exacto de cada app. De una lista solo acepta IDs válidos; las direcciones web que no estén en el catálogo se ignoran.
-- Para actualizarse descarga solo por HTTPS desde las releases de este repositorio y compara el archivo con `SHA256SUMS.txt`; si no coincide, no lo usa. Usa el `curl.exe` de Windows. Es la única consulta que hace por su cuenta, además de las de winget, y no envía datos tuyos.
+- La ventana corre sin permiso de administrador. Al instalar varias apps, el permiso lo recibe otra copia de bublestart, sin ventana, que solo acepta IDs válidos para instalar con winget y se cierra al terminar la tanda. Las apps que se abren solas al instalarse pueden quedar abiertas como administrador hasta que las cierres.
+- Para actualizarse descarga solo por HTTPS desde las releases de este repositorio y compara el archivo con `SHA256SUMS.txt`; si no coincide, no lo usa. Usa el `curl.exe` de Windows. Aparte de eso y de lo que hace winget, solo le pregunta al servidor de cada app cuánto pesa la descarga. No envía datos tuyos.
 - El `.exe` no está firmado, así que SmartScreen puede advertir al abrirlo. Cada release incluye `SHA256SUMS.txt` y un comprobante de que se compiló en GitHub a partir de este código: `gh attestation verify archivo.exe --repo JoaquinFeola/bublestart`.
 
 ## Consumo
 
-Instala una app por vez. winget y lo que él abre corren con prioridad baja y usan como mucho la mitad del procesador. Los instaladores que piden permiso de administrador los maneja Windows y pueden quedar fuera de ese límite.
+Instala una app por vez. winget y lo que él abre corren con prioridad baja y usan como mucho la mitad del procesador. Si no diste el permiso al empezar, los instaladores que lo piden los maneja Windows y pueden quedar fuera de ese límite.
 
 ## Desarrollo
 

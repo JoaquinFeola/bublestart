@@ -1,6 +1,8 @@
 #![cfg_attr(not(test), windows_subsystem = "windows")]
 
 mod actualizacion;
+mod avance;
+mod ayudante;
 mod catalogo;
 mod cola;
 mod instaladas;
@@ -8,29 +10,32 @@ mod sistema;
 mod winget;
 
 use actualizacion::Version;
+use avance::Medidor;
+use ayudante::{Ayudante, Respuesta};
 use catalogo::{Catalogo, Origen};
 use cola::{Cola, Estado};
+use sistema::{Tarea, lanzar};
 use slint::{CloseRequestResponse, ComponentHandle, ModelRc, Timer, TimerMode, VecModel};
 use std::cell::RefCell;
-use std::ffi::OsStr;
-use std::fs::File;
-use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::Command;
 use std::rc::Rc;
 use std::time::Duration;
 use winget::Fin;
 
 slint::include_modules!();
 
-const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+// Las dos primeras entradas del índice no son categorías del catálogo.
+const ELEGIDAS: usize = 0;
+const INSTALADAS: usize = 1;
+const CATEGORIAS: usize = 2;
 const TRASPASO: &str = "elegidas.txt";
 const TIENDA_WINGET: &str = "ms-windows-store://pdp/?ProductId=9NBLGGH4NNS1";
 
-struct Tarea {
-    proceso: Child,
-    salida: PathBuf,
-    _freno: Option<sistema::Freno>,
+/// La app que se está instalando: la instala esta copia o el ayudante con permiso.
+struct Instalacion {
+    propia: Option<Tarea>,
+    medidor: Medidor,
 }
 
 /// En qué anda la búsqueda de una versión nueva de bublestart.
@@ -49,7 +54,13 @@ struct Programa {
     categoria: usize,
     busqueda: String,
     cola: Cola,
-    instalacion: Option<Tarea>,
+    instalacion: Option<Instalacion>,
+    ayudante: Option<Ayudante>,
+    sin_permiso: bool,
+    /// La app que se está desinstalando.
+    baja: Option<(usize, Tarea)>,
+    por_confirmar: Option<usize>,
+    pasos: Vec<Paso>,
     consulta: Option<Tarea>,
     parando: bool,
     novedad: Novedad,
@@ -73,10 +84,15 @@ impl Programa {
             catalogo,
             winget: winget::ruta(),
             carpeta,
-            categoria: 1,
+            categoria: CATEGORIAS,
             busqueda: String::new(),
             cola: Cola::default(),
             instalacion: None,
+            ayudante: None,
+            sin_permiso: false,
+            baja: None,
+            por_confirmar: None,
+            pasos: Vec::new(),
             consulta: None,
             parando: false,
             novedad: Novedad::Ninguna,
@@ -84,28 +100,12 @@ impl Programa {
         }
     }
 
-    /// Lanza un programa sin ventana y con su salida a un archivo: así no hace falta un hilo que la lea.
-    fn lanzar<A: AsRef<OsStr>>(&self, programa: Option<&Path>, args: &[A], salida: PathBuf) -> std::io::Result<Tarea> {
-        let programa = programa.ok_or(std::io::ErrorKind::NotFound)?;
-        std::fs::create_dir_all(&self.carpeta)?;
-        let archivo = File::create(&salida)?;
-        let proceso = Command::new(programa)
-            .args(args)
-            .stdin(Stdio::null())
-            .stderr(archivo.try_clone()?)
-            .stdout(archivo)
-            .creation_flags(CREATE_NO_WINDOW)
-            .spawn()?;
-        let _freno = sistema::Freno::poner(&proceso);
-        Ok(Tarea { proceso, salida, _freno })
-    }
-
     /// Pregunta a winget qué hay instalado: completa lo que el registro no muestra, como las apps de la Store.
     fn consultar_instaladas(&mut self) {
         let json = self.carpeta.join("instaladas.json");
         let destino = json.to_string_lossy().into_owned();
         let args = ["export", "-o", &destino, "--source", "winget", "--accept-source-agreements", "--disable-interactivity"];
-        let tarea = self.lanzar(self.winget.as_deref(), &args, self.carpeta.join("instaladas.log"));
+        let tarea = lanzar(self.winget.as_deref(), &args, self.carpeta.join("instaladas.log"));
         self.consulta = tarea.ok().map(|t| Tarea { salida: json, ..t });
     }
 
@@ -120,7 +120,7 @@ impl Programa {
         for id in winget::leer_export(&json) {
             if let Some(origen) = Origen::leer(&id) {
                 let i = self.catalogo.buscar_o_agregar(origen);
-                self.catalogo.apps[i].instalada = true;
+                self.catalogo.marcar_instalada(i);
             }
         }
         true
@@ -128,7 +128,7 @@ impl Programa {
 
     /// Sin internet o sin curl no dice nada: buscar versiones no tiene que molestar.
     fn buscar_novedad(&mut self) {
-        let tarea = self.lanzar(actualizacion::curl().as_deref(), &actualizacion::args_buscar(), self.carpeta.join("version.log"));
+        let tarea = lanzar(actualizacion::curl().as_deref(), &actualizacion::args_buscar(), self.carpeta.join("version.log"));
         self.novedad = tarea.map_or(Novedad::Ninguna, Novedad::Buscando);
     }
 
@@ -140,7 +140,7 @@ impl Programa {
         let Novedad::Hay(version) = self.novedad else { return };
         let (exe, huellas) = self.descargas();
         let args = actualizacion::args_bajar(version, &exe, &huellas);
-        self.novedad = match self.lanzar(actualizacion::curl().as_deref(), &args, self.carpeta.join("actualizacion.log")) {
+        self.novedad = match lanzar(actualizacion::curl().as_deref(), &args, self.carpeta.join("actualizacion.log")) {
             Ok(tarea) => Novedad::Bajando(version, tarea),
             Err(e) => Novedad::Fallo(format!("no se pudo empezar la descarga ({e})")),
         };
@@ -181,7 +181,7 @@ impl Programa {
         let _ = std::fs::remove_file(&bajado);
         let _ = std::fs::remove_file(&huellas);
         puesta?;
-        let _ = std::fs::write(self.carpeta.join(TRASPASO), self.catalogo.escribir_lista());
+        let _ = std::fs::write(self.carpeta.join(TRASPASO), self.catalogo.escribir_lista(|a| a.elegida));
         Command::new(&exe).spawn().map_err(|e| format!("ya está la versión nueva, pero no se pudo abrir ({e})"))?;
         slint::quit_event_loop().map_err(|e| e.to_string())
     }
@@ -204,18 +204,46 @@ impl Programa {
 
     /// Un paso de la instalación: mira si terminó la actual y arranca la siguiente.
     fn avanzar(&mut self) {
-        if let (Some(tarea), Some(i)) = (&mut self.instalacion, self.cola.en_curso()) {
-            let fin = match tarea.proceso.try_wait() {
-                Ok(None) => return,
-                Ok(Some(estado)) => winget::interpretar(estado.code().unwrap_or(-1)),
-                Err(e) => Fin::Fallo(format!("Se perdió el instalador: {e}")),
+        if let (Some(instalacion), Some(i)) = (&mut self.instalacion, self.cola.en_curso()) {
+            let app = self.cola.turnos[i].app;
+            let con_permiso = instalacion.propia.is_none();
+            let respuesta = match (&mut instalacion.propia, &mut self.ayudante) {
+                (Some(tarea), _) => match tarea.proceso.try_wait() {
+                    Ok(None) => Respuesta::Todavia,
+                    Ok(Some(estado)) => Respuesta::Codigo(estado.code().unwrap_or(-1)),
+                    Err(_) => Respuesta::Perdido,
+                },
+                (None, Some(ayudante)) => ayudante.revisar(),
+                (None, None) => Respuesta::Perdido,
+            };
+            let fin = match respuesta {
+                Respuesta::Todavia => return,
+                Respuesta::Codigo(winget::SIN_ADMINISTRADOR) if con_permiso => {
+                    if self.empezar(app, false).is_ok() {
+                        return;
+                    }
+                    winget::interpretar(winget::SIN_ADMINISTRADOR)
+                }
+                Respuesta::Codigo(codigo) => winget::interpretar(codigo),
+                Respuesta::SinPermiso => {
+                    self.ayudante = None;
+                    self.sin_permiso = true;
+                    match self.empezar(app, false) {
+                        Ok(()) => return,
+                        Err(e) => Fin::Fallo(format!("No se pudo abrir winget: {e}")),
+                    }
+                }
+                Respuesta::Perdido => {
+                    self.ayudante = None;
+                    Fin::Fallo("Se cerró el instalador antes de terminar".into())
+                }
             };
             self.instalacion = None;
             self.terminar(i, Estado::Terminada(fin));
         }
         while let Some(i) = self.cola.avanzar() {
-            let origen = self.catalogo.apps[self.cola.turnos[i].app].origen.clone();
-            if let Origen::Web(url) = &origen {
+            let app = self.cola.turnos[i].app;
+            if let Origen::Web(url) = &self.catalogo.apps[app].origen {
                 let estado = if sistema::abrir(url) {
                     Estado::Web
                 } else {
@@ -224,25 +252,79 @@ impl Programa {
                 self.terminar(i, estado);
                 continue;
             }
-            let args = winget::args_instalar(&origen).unwrap_or_default();
-            let registro = self.carpeta.join(format!("{}.log", origen.texto().replace(':', "-")));
-            match self.lanzar(self.winget.as_deref(), &args, registro) {
-                Ok(tarea) => {
-                    self.instalacion = Some(tarea);
-                    return;
-                }
+            match self.empezar(app, true) {
+                Ok(()) => return,
                 Err(e) => self.terminar(i, Estado::Terminada(Fin::Fallo(format!("No se pudo abrir winget: {e}")))),
             }
         }
+        // El permiso dura lo que dura la fila.
+        self.ayudante = None;
+    }
+
+    fn empezar(&mut self, app: usize, con_permiso: bool) -> std::io::Result<()> {
+        let origen = &self.catalogo.apps[app].origen;
+        let salida = winget::registro(&self.carpeta, origen);
+        let propia = match &mut self.ayudante {
+            Some(ayudante) if con_permiso => {
+                // Que no se lea el registro de una instalación anterior mientras el ayudante arranca.
+                let _ = std::fs::remove_file(&salida);
+                ayudante.instalar(origen);
+                None
+            }
+            _ => Some(lanzar(self.winget.as_deref(), &winget::args_instalar(origen).unwrap_or_default(), salida)?),
+        };
+        self.instalacion = Some(Instalacion { propia, medidor: Medidor::nuevo() });
+        Ok(())
     }
 
     fn terminar(&mut self, turno: usize, estado: Estado) {
-        let app = &mut self.catalogo.apps[self.cola.turnos[turno].app];
         if matches!(estado, Estado::Terminada(Fin::Lista | Fin::YaEstaba | Fin::Reiniciar)) {
-            app.instalada = true;
-            app.elegida = false;
+            self.catalogo.marcar_instalada(self.cola.turnos[turno].app);
         }
         self.cola.turnos[turno].estado = estado;
+    }
+
+    /// Con una sola app Windows pregunta como mucho una vez: el ayudante no ahorra nada.
+    fn pedir_permiso(&mut self) {
+        self.sin_permiso = false;
+        let con_winget = |t: &&cola::Turno| {
+            t.estado == Estado::Espera && !matches!(self.catalogo.apps[t.app].origen, Origen::Web(_))
+        };
+        if self.cola.turnos.iter().filter(con_winget).count() > 1 && ayudante::hace_falta() {
+            self.ayudante = Ayudante::pedir();
+        }
+    }
+
+    fn desinstalar(&mut self, i: usize) -> String {
+        let app = &self.catalogo.apps[i];
+        let Some(args) = winget::args_desinstalar(&app.origen) else { return desde_windows(&app.nombre) };
+        match lanzar(self.winget.as_deref(), &args, self.carpeta.join("desinstalar.log")) {
+            Ok(tarea) => {
+                self.baja = Some((i, tarea));
+                String::new()
+            }
+            Err(e) => format!("No se pudo abrir winget: {e}"),
+        }
+    }
+
+    /// Si terminó de desinstalar, lo que hay que contar.
+    fn revisar_baja(&mut self) -> Option<String> {
+        let (i, tarea) = self.baja.as_mut()?;
+        let codigo = match tarea.proceso.try_wait() {
+            Ok(None) => return None,
+            Ok(Some(estado)) => estado.code().unwrap_or(-1),
+            Err(_) => -1,
+        };
+        let app = &mut self.catalogo.apps[*i];
+        self.baja = None;
+        if winget::no_la_encuentra(codigo) {
+            return Some(desde_windows(&app.nombre));
+        }
+        if winget::interpretar(codigo) != Fin::Lista {
+            return Some(format!("{} sigue instalada: se canceló o está abierta. Cerrala y probá de nuevo.", app.nombre));
+        }
+        app.instalada = false;
+        Some(format!("Se desinstaló {}.", app.nombre))
     }
 
     fn visibles(&self) -> Vec<usize> {
@@ -250,8 +332,9 @@ impl Programa {
             return self.catalogo.filtrar(&self.busqueda);
         }
         match self.categoria {
-            0 => self.catalogo.elegidas(),
-            n => (0..self.catalogo.apps.len()).filter(|&i| self.catalogo.apps[i].categoria == n - 1).collect(),
+            ELEGIDAS => self.catalogo.elegidas(),
+            INSTALADAS => self.catalogo.instaladas(),
+            n => (0..self.catalogo.apps.len()).filter(|&i| self.catalogo.apps[i].categoria == n - CATEGORIAS).collect(),
         }
     }
 
@@ -259,45 +342,71 @@ impl Programa {
         let c = &self.catalogo;
         let elegidas = c.elegidas();
         let buscando = !self.busqueda.trim().is_empty();
-        let primera = Indice { nombre: "Elegidas".into(), elegidas: elegidas.len() as i32 };
+        let instaladas = c.instaladas().len();
+        let primeras = [
+            Indice { nombre: "Elegidas".into(), cuenta: elegidas.len() as i32 },
+            Indice { nombre: "Instaladas".into(), cuenta: instaladas as i32 },
+        ];
         let indice = c.categorias.iter().enumerate().map(|(n, cat)| Indice {
             nombre: cat.nombre.into(),
-            elegidas: elegidas.iter().filter(|&&i| c.apps[i].categoria == n).count() as i32,
+            cuenta: elegidas.iter().filter(|&&i| c.apps[i].categoria == n).count() as i32,
         });
-        ui.set_indice(modelo(std::iter::once(primera).chain(indice)));
-        ui.set_filas(modelo(self.visibles().into_iter().map(|i| {
+        ui.set_indice(modelo(primeras.into_iter().chain(indice)));
+        let visibles = self.visibles();
+        ui.set_se_puede_elegir(visibles.iter().any(|&i| !c.apps[i].instalada));
+        ui.set_filas(modelo(visibles.into_iter().map(|i| {
             let app = &c.apps[i];
-            let nota = match (&app.origen, app.instalada) {
-                (_, true) => "instalada",
-                (Origen::Web(_), _) => "abre su página",
+            let desinstalando = self.baja.as_ref().is_some_and(|(b, _)| *b == i);
+            let nota = match &app.origen {
+                _ if desinstalando => "Desinstalando",
+                Origen::Web(_) if !app.instalada => "abre su página",
                 _ => "",
             };
-            Fila { id: i as i32, nombre: app.nombre.as_str().into(), nota: nota.into(), elegida: app.elegida }
+            Fila {
+                id: i as i32,
+                nombre: app.nombre.as_str().into(),
+                nota: nota.into(),
+                elegida: app.elegida,
+                instalada: app.instalada,
+                confirmar: self.por_confirmar == Some(i),
+            }
         })));
         ui.set_categoria(self.categoria as i32);
         ui.set_elegidas(elegidas.len() as i32);
         ui.set_total(c.apps.len() as i32);
-        ui.set_hay_instaladas(c.apps.iter().any(|a| a.instalada));
+        ui.set_se_puede_guardar(instaladas + elegidas.len() > 0);
+        ui.set_desinstalando(self.baja.is_some());
         ui.set_sin_winget(self.winget.is_none());
         let (titulo, vacio) = if buscando {
             ("Resultados", format!("No hay ninguna app con «{}».", self.busqueda.trim()))
-        } else if self.categoria == 0 {
+        } else if self.categoria == ELEGIDAS {
             ("Elegidas", "Todavía no elegiste ninguna. Entrá a una categoría y marcá las que quieras.".into())
+        } else if self.categoria == INSTALADAS {
+            ("Instaladas", "No se encontró ninguna app instalada que bublestart conozca.".into())
         } else {
             let vacio = "Acá aparecen las apps de esta PC o de tu lista que no están en el catálogo.";
-            (c.categorias[self.categoria - 1].nombre, vacio.into())
+            (c.categorias[self.categoria - CATEGORIAS].nombre, vacio.into())
         };
         ui.set_titulo(titulo.into());
         ui.set_vacio(vacio.into());
     }
 
-    fn mostrar_instalacion(&self, ui: &Ventana) {
+    fn mostrar_instalacion(&mut self, ui: &Ventana) {
+        let esperando_permiso = self.ayudante.as_ref().is_some_and(|a| !a.conectado());
+        let avance = match (&mut self.instalacion, self.cola.en_curso()) {
+            _ if esperando_permiso => avance::Avance { detalle: "Esperando el permiso de Windows".into(), parte: 0.0 },
+            (Some(instalacion), Some(i)) => {
+                let origen = &self.catalogo.apps[self.cola.turnos[i].app].origen;
+                instalacion.medidor.mirar(origen, &winget::registro(&self.carpeta, origen), &self.carpeta)
+            }
+            _ => avance::Avance { detalle: "Empezando".into(), parte: 0.0 },
+        };
         let c = &self.catalogo;
-        ui.set_pasos(modelo(self.cola.turnos.iter().map(|t| {
+        let pasos: Vec<Paso> = self.cola.turnos.iter().map(|t| {
             let app = &c.apps[t.app];
             let (tono, detalle) = match &t.estado {
                 Estado::Espera => (0, "En espera".to_string()),
-                Estado::EnCurso => (1, self.fase(&app.origen).to_string()),
+                Estado::EnCurso => (1, String::new()),
                 Estado::Terminada(Fin::Lista) => (2, "Instalada".into()),
                 Estado::Terminada(Fin::YaEstaba) => (2, "Ya estaba instalada".into()),
                 Estado::Terminada(Fin::Reiniciar) => (2, "Instalada. Reiniciá Windows para terminar".into()),
@@ -307,35 +416,55 @@ impl Programa {
             };
             let color = slint::Color::from_argb_encoded(0xff00_0000 | c.categorias[app.categoria].color);
             Paso { nombre: app.nombre.as_str().into(), detalle: detalle.into(), tono, color }
-        })));
+        }).collect();
+        ui.set_avance(avance.parte);
+        ui.set_detalle(avance.detalle.into());
+        // Volver a armar la lista reinicia las animaciones: solo cuando una app cambia de estado.
+        if self.pasos != pasos {
+            ui.set_pasos(modelo(pasos.iter().cloned()));
+            self.pasos = pasos;
+        }
         let trabajando = self.cola.quedan();
+        let hechas = self.cola.terminados() as f32 + if trabajando { avance.parte } else { 0.0 };
+        ui.set_porcentaje((100.0 * hechas / self.cola.turnos.len().max(1) as f32) as i32);
         let faltan = self.cola.pendientes_de_reintento();
         ui.set_terminadas((self.cola.terminados() - if trabajando { 0 } else { faltan }) as i32);
         ui.set_trabajando(trabajando);
         ui.set_parando(self.parando);
         ui.set_a_reintentar(faltan as i32);
         ui.set_resumen(match (trabajando, faltan) {
-            (true, _) => "Va de a una y con prioridad baja, así podés seguir usando la PC. Windows puede pedirte permiso para algunas.".into(),
+            (true, _) if esperando_permiso => "Windows te pide permiso una sola vez para instalar todas.".into(),
+            (true, _) if self.ayudante.is_some() => "Ya tiene permiso para todas. Va de a una y con prioridad baja, así podés seguir usando la PC.".into(),
+            (true, _) if self.sin_permiso => "Sin el permiso de administrador, Windows va a preguntar por cada app que lo necesite.".into(),
+            (true, _) => "Va de a una y con prioridad baja, así podés seguir usando la PC. Windows puede pedirte permiso.".into(),
             (false, 0) => "Listo. Está todo lo que elegiste.".into(),
             (false, 1) => "Terminó, pero quedó 1 sin instalar.".into(),
             (false, n) => slint::format!("Terminó, pero quedaron {n} sin instalar."),
         });
         ui.set_instalando(true);
     }
-
-    fn fase(&self, origen: &Origen) -> &'static str {
-        if matches!(origen, Origen::Tienda(_)) {
-            return "Instalando desde Microsoft Store";
-        }
-        let salida = self.instalacion.as_ref().and_then(|t| std::fs::read(&t.salida).ok()).unwrap_or_default();
-        winget::fase(&String::from_utf8_lossy(&salida))
-    }
 }
 
 fn marcar_instaladas(catalogo: &mut Catalogo, nombres: &[String]) {
-    for app in &mut catalogo.apps {
-        app.instalada |= nombres.iter().any(|n| instaladas::coincide(n, &app.registro));
+    for i in 0..catalogo.apps.len() {
+        if nombres.iter().any(|n| instaladas::coincide(n, &catalogo.apps[i].registro)) {
+            catalogo.marcar_instalada(i);
+        }
     }
+}
+
+/// Para lo que winget no puede sacar, abre "Aplicaciones instaladas" de Windows.
+fn desde_windows(nombre: &str) -> String {
+    sistema::abrir("ms-settings:appsfeatures");
+    format!("winget no puede desinstalar {nombre}. Se abrió la configuración de Windows para que lo hagas desde ahí.")
+}
+
+/// Lo que corre la copia con permiso de administrador: instala una app y devuelve el código de winget.
+fn instalar_con_permiso(origen: &Origen) -> i32 {
+    let salida = winget::registro(&std::env::temp_dir().join("bublestart"), origen);
+    let args = winget::args_instalar(origen).unwrap_or_default();
+    let estado = lanzar(winget::ruta().as_deref(), &args, salida).and_then(|mut t| t.proceso.wait());
+    estado.ok().and_then(|e| e.code()).unwrap_or(-1)
 }
 
 fn archivo_lista() -> Option<PathBuf> {
@@ -343,7 +472,7 @@ fn archivo_lista() -> Option<PathBuf> {
 }
 
 fn guardar_lista(catalogo: &Catalogo, ruta: &Path) -> String {
-    match std::fs::write(ruta, catalogo.escribir_lista()) {
+    match std::fs::write(ruta, catalogo.escribir_lista(|a| a.elegida || a.instalada)) {
         Ok(()) => "Lista guardada junto a bublestart.exe. Copiá los dos archivos a un pendrive antes de formatear.".into(),
         Err(e) => format!("No se pudo guardar junto a bublestart.exe: {e}"),
     }
@@ -354,6 +483,9 @@ fn modelo<T: Clone + 'static>(datos: impl Iterator<Item = T>) -> ModelRc<T> {
 }
 
 fn main() -> Result<(), slint::PlatformError> {
+    if ayudante::es_ayudante(instalar_con_permiso) {
+        return Ok(());
+    }
     let ui = Ventana::new()?;
     let programa = Rc::new(RefCell::new(Programa::nuevo()));
     // Solo corre mientras hay un proceso de winget o una descarga: en reposo la app no gasta procesador.
@@ -373,12 +505,16 @@ fn main() -> Result<(), slint::PlatformError> {
                 if p.revisar_novedad() {
                     p.mostrar_novedad(&ui);
                 }
+                if let Some(aviso) = p.revisar_baja() {
+                    ui.set_aviso(aviso.into());
+                    p.mostrar_catalogo(&ui);
+                }
                 if p.cola.quedan() {
                     p.avanzar();
                     p.mostrar_instalacion(&ui);
                 }
                 let esperando = matches!(p.novedad, Novedad::Buscando(_) | Novedad::Bajando(..));
-                if p.consulta.is_none() && !p.cola.quedan() && !esperando {
+                if p.consulta.is_none() && p.baja.is_none() && !p.cola.quedan() && !esperando {
                     if let Some(r) = reloj.upgrade() {
                         r.stop();
                     }
@@ -401,17 +537,11 @@ fn main() -> Result<(), slint::PlatformError> {
 
     ui.on_elegir_visibles(accion(|p, _| {
         let visibles = p.visibles();
-        let marcar = visibles.iter().any(|&i| !p.catalogo.apps[i].elegida);
-        for i in visibles {
+        let libres: Vec<usize> = visibles.into_iter().filter(|&i| !p.catalogo.apps[i].instalada).collect();
+        let marcar = libres.iter().any(|&i| !p.catalogo.apps[i].elegida);
+        for i in libres {
             p.catalogo.apps[i].elegida = marcar;
         }
-    }));
-    ui.on_elegir_instaladas(accion(|p, _| {
-        for app in &mut p.catalogo.apps {
-            app.elegida |= app.instalada;
-        }
-        p.categoria = 0;
-        p.busqueda.clear();
     }));
     ui.on_guardar_lista(accion(|p, ui| {
         let aviso = archivo_lista().map(|ruta| guardar_lista(&p.catalogo, &ruta)).unwrap_or_default();
@@ -453,6 +583,7 @@ fn main() -> Result<(), slint::PlatformError> {
             let Some(ui) = ui.upgrade() else { return };
             let mut p = programa.borrow_mut();
             p.categoria = n as usize;
+            p.por_confirmar = None;
             p.busqueda.clear();
             ui.set_busqueda("".into());
             p.mostrar_catalogo(&ui);
@@ -473,7 +604,7 @@ fn main() -> Result<(), slint::PlatformError> {
             let Some(ui) = ui.upgrade() else { return };
             let mut p = programa.borrow_mut();
             let app = &mut p.catalogo.apps[i as usize];
-            app.elegida = !app.elegida;
+            app.elegida = !app.elegida && !app.instalada;
             p.mostrar_catalogo(&ui);
         }
     });
@@ -483,7 +614,9 @@ fn main() -> Result<(), slint::PlatformError> {
             let Some(ui) = ui.upgrade() else { return };
             let mut p = programa.borrow_mut();
             p.cola = Cola::nueva(p.catalogo.elegidas());
+            p.pedir_permiso();
             p.parando = false;
+            p.por_confirmar = None;
             p.mostrar_instalacion(&ui);
             reloj();
         }
@@ -494,9 +627,34 @@ fn main() -> Result<(), slint::PlatformError> {
             let Some(ui) = ui.upgrade() else { return };
             let mut p = programa.borrow_mut();
             p.cola.reintentar();
+            p.pedir_permiso();
             p.parando = false;
             p.mostrar_instalacion(&ui);
             reloj();
+        }
+    });
+    // Desinstalar pide confirmación en la misma fila. Con `si` en falso, se arrepintió.
+    ui.on_desinstalar({
+        let (ui, programa) = (ui.as_weak(), programa.clone());
+        move |i| {
+            let Some(ui) = ui.upgrade() else { return };
+            let mut p = programa.borrow_mut();
+            p.por_confirmar = Some(i as usize);
+            p.mostrar_catalogo(&ui);
+        }
+    });
+    ui.on_confirmar({
+        let (ui, programa, reloj) = (ui.as_weak(), programa.clone(), arrancar_reloj.clone());
+        move |si| {
+            let Some(ui) = ui.upgrade() else { return };
+            let mut p = programa.borrow_mut();
+            let Some(i) = p.por_confirmar.take() else { return };
+            if si && p.baja.is_none() {
+                let aviso = p.desinstalar(i);
+                ui.set_aviso(aviso.into());
+                reloj();
+            }
+            p.mostrar_catalogo(&ui);
         }
     });
     ui.on_parar({
@@ -530,7 +688,7 @@ fn main() -> Result<(), slint::PlatformError> {
     {
         let mut p = programa.borrow_mut();
         if !p.catalogo.elegidas().is_empty() {
-            p.categoria = 0;
+            p.categoria = ELEGIDAS;
             ui.set_aviso("Se cargó tu lista guardada.".into());
         }
         if p.recien_actualizada {

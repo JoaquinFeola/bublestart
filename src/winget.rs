@@ -1,7 +1,7 @@
 //! Todo lo que se le pide a winget y cómo se interpreta lo que responde.
 
 use crate::catalogo::Origen;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// Ruta fija de winget. No se busca en el PATH ni junto al .exe: ahí alguien podría dejar uno falso.
 pub fn ruta() -> Option<PathBuf> {
@@ -30,6 +30,39 @@ pub fn args_instalar(origen: &Origen) -> Option<Vec<&str>> {
         "--accept-source-agreements",
         "--disable-interactivity",
     ])
+}
+
+/// Solo para apps que ya están en la PC. winget corre el desinstalador que la app dejó registrado en Windows.
+pub fn args_desinstalar(origen: &Origen) -> Option<Vec<&str>> {
+    let (id, fuente) = match origen {
+        Origen::Winget(id) => (id, "winget"),
+        Origen::Tienda(id) => (id, "msstore"),
+        Origen::Web(_) => return None,
+    };
+    Some(vec![
+        "uninstall",
+        "--id",
+        id,
+        "--exact",
+        "--source",
+        fuente,
+        "--silent",
+        "--accept-source-agreements",
+        "--disable-interactivity",
+    ])
+}
+
+/// Dónde queda lo que responde winget al instalar esa app.
+pub fn registro(carpeta: &Path, origen: &Origen) -> PathBuf {
+    carpeta.join(format!("{}.log", origen.texto().replace(':', "-")))
+}
+
+/// La app se niega a instalarse con permiso de administrador, como Spotify.
+pub const SIN_ADMINISTRADOR: i32 = 0x8A15_0056_u32 as i32;
+
+/// winget no la relaciona con nada instalado, o hay más de una: se desinstala desde Windows.
+pub fn no_la_encuentra(codigo: i32) -> bool {
+    matches!(codigo as u32, 0x8A15_0014 | 0x8A15_0016)
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -63,21 +96,29 @@ pub fn interpretar(codigo: i32) -> Fin {
     Fin::Fallo(motivo.into())
 }
 
+#[derive(Debug, PartialEq)]
+pub enum Fase<'a> {
+    Buscando,
+    Descargando(&'a str),
+    Instalando,
+}
+
 /// Qué está haciendo winget, según lo que lleva escrito. No depende del idioma:
 /// la línea de descarga es una palabra y una URL, y después de ella verifica e instala.
-pub fn fase(salida: &str) -> &'static str {
-    let mut fase = "Buscando la última versión";
+pub fn fase(salida: &str) -> Fase<'_> {
+    let mut fase = Fase::Buscando;
     for linea in salida.split(['\r', '\n']).map(str::trim) {
         let partes: Vec<&str> = linea.split_whitespace().collect();
-        if let [palabra, url] = partes[..] {
-            if url.starts_with("https://") && !palabra.ends_with(':') {
-                fase = "Descargando";
-                continue;
-            }
+        if let [palabra, url] = partes[..]
+            && url.starts_with("https://")
+            && !palabra.ends_with(':')
+        {
+            fase = Fase::Descargando(url);
+            continue;
         }
         let progreso = linea.contains(['█', '▒']) || linea.chars().all(|c| "-\\|/ ".contains(c));
-        if fase == "Descargando" && !progreso {
-            fase = "Instalando";
+        if matches!(fase, Fase::Descargando(_)) && !progreso {
+            fase = Fase::Instalando;
         }
     }
     fase
@@ -122,6 +163,15 @@ mod tests {
     }
 
     #[test]
+    fn desinstala_solo_la_app_pedida() {
+        let origen = Origen::Winget("Valve.Steam".into());
+        let args = args_desinstalar(&origen).unwrap();
+        assert_eq!(args[..6], ["uninstall", "--id", "Valve.Steam", "--exact", "--source", "winget"]);
+        assert!(!args.iter().any(|a| ["--all", "--force", "--purge"].contains(a)));
+        assert_eq!(args_desinstalar(&Origen::Web("https://x".into())), None);
+    }
+
+    #[test]
     fn interpreta_los_codigos_de_salida() {
         assert_eq!(interpretar(0), Fin::Lista);
         assert_eq!(interpretar(-1978335189), Fin::YaEstaba);
@@ -132,11 +182,11 @@ mod tests {
 
     #[test]
     fn reconoce_la_fase_en_cualquier_idioma() {
-        assert_eq!(fase(""), "Buscando la última versión");
-        assert_eq!(fase("Encontrado Git [Git.Git]\r\nLicense: https://x.com/l\r\n"), "Buscando la última versión");
+        assert_eq!(fase(""), Fase::Buscando);
+        assert_eq!(fase("Encontrado Git [Git.Git]\r\nLicense: https://x.com/l\r\n"), Fase::Buscando);
         let bajando = "Descargando https://x.com/a.exe\r\n  \\  \r  ██▒▒  1 MB / 9 MB";
-        assert_eq!(fase(bajando), "Descargando");
-        assert_eq!(fase(&format!("{bajando}\r\nEl hash se verificó correctamente\r\n")), "Instalando");
+        assert_eq!(fase(bajando), Fase::Descargando("https://x.com/a.exe"));
+        assert_eq!(fase(&format!("{bajando}\r\nEl hash se verificó correctamente\r\n")), Fase::Instalando);
     }
 
     #[test]
