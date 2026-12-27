@@ -1,13 +1,13 @@
 # State
 
 ## Doing
-Actualizar por app y todas juntas en Instaladas: hecho y probado con SumatraPDF 3.6 → 3.6.1. Se publica como 0.5.0.
+Respaldo (spec en `.eva/specs/respaldo.md`): hecho y probado con un disco simulado, cortes, restauración y fila de instalación. Se publica como 0.6.0.
 
 ## Next steps
-- Rechazar el permiso al desinstalar: falta probarlo en una PC real (Chrome y Vivaldi, corregidos; probado con PuTTY y Vivaldi).
-- Sin probar: actualizar varias juntas con el permiso único, decir que no al permiso, una app que rechaza administrador (Spotify) y una de la Store con el ayudante.
-- Probar el portable en un Windows recién formateado y con apps grandes.
-- Firmar el .exe para evitar el aviso de SmartScreen.
+- Sin probar: Respaldo con un pendrive real y desconectándolo a mitad de camino; apagar la PC en medio de una copia; una copia real a D:.
+- Sin probar: actualizar varias juntas, rechazar el permiso, Spotify, una app de la Store con el ayudante, desinstalar Chrome.
+- Comprimir el respaldo en .zip (pedido, queda para después).
+- Probar el portable en un Windows recién formateado. Firmar el .exe para evitar SmartScreen.
 
 ## Blockers
 None.

@@ -539,6 +539,7 @@ version = "0.5.1"
 dependencies = [
  "slint",
  "slint-build",
+ "windows",
  "windows-sys 0.61.2",
  "winresource",
 ]

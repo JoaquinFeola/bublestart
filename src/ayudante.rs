@@ -160,8 +160,15 @@ impl Ayudante {
         Some(nuevo)
     }
 
-    /// Ya tiene el permiso.
-    pub fn conectado(&self) -> bool {
+    /// Atiende al ayudante si ya abrió, sin esperar. Conectado quiere decir que dieron el permiso.
+    pub fn conectar(&mut self) -> bool {
+        if !self.conectado {
+            // SAFETY: la tubería es nuestra y no espera.
+            self.conectado = unsafe {
+                ConnectNamedPipe(self.tuberia, null_mut());
+                GetLastError() == ERROR_PIPE_CONNECTED
+            };
+        }
         self.conectado
     }
 
@@ -172,14 +179,11 @@ impl Ayudante {
     /// Mira si contestó, sin esperar. También manda el pedido apenas el ayudante termina de abrir.
     pub fn revisar(&mut self) -> Respuesta {
         if !self.por_enviar.is_empty() {
+            let mut escritos = 0;
+            let largo = self.por_enviar.len() as u32;
             // SAFETY: la tubería es nuestra y el búfer vive toda la llamada.
-            let enviado = unsafe {
-                ConnectNamedPipe(self.tuberia, null_mut());
-                self.conectado |= GetLastError() == ERROR_PIPE_CONNECTED;
-                let mut escritos = 0;
-                let largo = self.por_enviar.len() as u32;
-                self.conectado && WriteFile(self.tuberia, self.por_enviar.as_ptr(), largo, &raw mut escritos, null_mut()) != 0
-            };
+            let enviado = self.conectar()
+                && unsafe { WriteFile(self.tuberia, self.por_enviar.as_ptr(), largo, &raw mut escritos, null_mut()) != 0 };
             if !enviado {
                 return match (self.vive(), self.conectado) {
                     (true, _) => Respuesta::Todavia,
@@ -207,7 +211,7 @@ impl Ayudante {
         texto.trim().parse().map_or(Respuesta::Perdido, Respuesta::Codigo)
     }
 
-    fn vive(&self) -> bool {
+    pub fn vive(&self) -> bool {
         // SAFETY: el proceso es nuestro; con espera cero solo consulta.
         unsafe { WaitForSingleObject(self.proceso, 0) == WAIT_TIMEOUT }
     }
@@ -315,6 +319,6 @@ mod tests {
         let mut a = Ayudante::abrir(|_| Some(spawn(|| {}).into_raw_handle().cast())).unwrap();
         a.hacer(Accion::Instalar, &Origen::Winget("Valve.Steam".into()));
         assert_eq!(esperar(&mut a), Respuesta::SinPermiso);
-        assert!(!a.conectado() && Ayudante::abrir(|_| None).is_none());
+        assert!(!a.conectar() && Ayudante::abrir(|_| None).is_none());
     }
 }

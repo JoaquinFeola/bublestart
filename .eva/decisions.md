@@ -18,3 +18,7 @@
 - 2026-12-27 · Barra continua con porcentaje; el tramo de instalación se estima por tiempo · user / Claude · No quiere un diseño anticuado, y los instaladores no informan su avance
 - 2026-12-27 · Actualizar por app y todas juntas, en Instaladas; las de la Store quedan afuera · user / Claude · Con el tilde fijo no se podían actualizar, y la Store ya actualiza las suyas
 - 2026-12-27 · El ayudante con permiso también desinstala, solo cuando el intento común falla por falta de permiso · Claude · Los .msi de toda la PC, como Chrome, no piden permiso solos
+- 2026-12-27 · Apartado Respaldo: copiar, comprobar y restaurar; comprimir queda para después · user / Claude · Llevarse las carpetas antes de formatear
+- 2026-12-27 · Copia hecha en Rust y no con robocopy · Claude · Medido: empatan en velocidad; propia permite huella al copiar, retomar un archivo a la mitad y avance exacto
+- 2026-12-27 · Copia, nunca mueve: los originales no se borran · Claude · No perder nada si falla el disco
+- 2026-12-27 · Instalar durante una copia deja las apps en la fila · user · Que no se pisen

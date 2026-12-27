@@ -4,6 +4,7 @@ import "fonts/BricolageGrotesque-SemiBold.ttf";
 import "fonts/BricolageGrotesque-ExtraBold.ttf";
 
 export struct Fila { id: int, nombre: string, nota: string, elegida: bool, instalada: bool, nueva: string, confirmar: bool }
+export struct Hallado { id: int, texto: string }
 export struct Indice { nombre: string, cuenta: int }
 // tono: 0 en espera, 1 en curso, 2 bien, 3 falló, 4 salteada
 export struct Paso { nombre: string, detalle: string, tono: int, color: color }
@@ -343,6 +344,29 @@ export component Ventana inherits Window {
     callback actualizar();
     callback descartar-novedad();
 
+    // Respaldo
+    in property <bool> en-respaldo;
+    in property <[Fila]> carpetas;
+    in property <[Fila]> discos;
+    in property <[Hallado]> hallados;
+    in property <bool> mirando-discos;
+    in property <bool> se-puede-respaldar;
+    in property <string> respaldar-texto;
+    // La franja de abajo, en toda la app.
+    in property <string> franja;
+    in property <string> franja-boton;
+    in property <string> franja-otro;
+    in property <float> franja-parte;
+    in property <bool> franja-activa;
+    in property <bool> cierre-avisado;
+    callback alternar-carpeta(int);
+    callback elegir-disco(int);
+    callback agregar-carpeta(int);
+    callback respaldar(int);
+    callback restaurar(int);
+    callback franja-principal(int);
+    callback franja-secundaria(int);
+
     HorizontalLayout {
         Rectangle {
             width: 300px;
@@ -430,166 +454,262 @@ export component Ventana inherits Window {
             }
         }
 
-        if !root.instalando: VerticalLayout {
-            padding: 24px;
-            padding-left: 32px;
-            padding-right: 32px;
-            spacing: 14px;
-            Rectangle {
-                height: 44px;
-                Rectangle { y: parent.height - self.height; height: 3px; background: campo.has-focus ? Tema.foco : Tema.tinta; }
-                if campo.text == "": Text {
-                    x: 0px;
-                    text: "Buscar entre " + root.total + " apps";
-                    color: Tema.tinta-suave;
-                    font-size: Tema.texto;
-                }
-                campo := TextInput {
-                    text <=> root.busqueda;
-                    font-size: Tema.texto;
-                    color: Tema.tinta;
-                    vertical-alignment: center;
-                    single-line: true;
-                    accessible-role: text-input;
-                    accessible-label: "Buscar app";
-                    edited => { root.buscar(self.text); }
-                    key-pressed(e) => {
-                        if (e.text == Key.Escape) { self.text = ""; root.buscar(""); return accept; }
-                        reject
-                    }
-                }
-            }
-            if root.sin-winget: Nota {
-                texto: "Falta winget, el instalador de Microsoft que usa bublestart. Actualizá «Instalador de aplicación» en la Store y volvé a abrir.";
-                boton: "Abrir la Store";
-                clicked => { root.conseguir-winget(); }
-            }
-            if root.novedad != "": Nota {
-                texto: root.novedad;
-                boton: root.novedad-boton;
-                descartable: !root.actualizando;
-                clicked => { root.actualizar(); }
-                descartar => { root.descartar-novedad(); }
-            }
-            HorizontalLayout {
-                spacing: 16px;
-                Text {
-                    text: root.titulo;
-                    font-size: Tema.titulo;
-                    font-weight: 800;
-                    color: Tema.tinta;
-                    vertical-alignment: center;
-                    overflow: elide;
-                    horizontal-stretch: 1;
-                }
-                if root.en-instaladas && root.desactualizadas > 1: Boton {
-                    texto: "Actualizar las " + root.desactualizadas;
-                    descripcion: "Actualizar las " + root.desactualizadas + " apps que tienen una versión nueva";
-                    activo: !root.desinstalando && !root.actualizando;
-                    clicked => { root.poner-al-dia(-1); }
-                }
-                if root.se-puede-elegir: Boton { texto: "Marcar o desmarcar todas"; clicked => { root.elegir-visibles(); } }
-            }
-            if root.filas.length == 0: VerticalLayout {
-                vertical-stretch: 1;
-                alignment: start;
+        VerticalLayout {
+            horizontal-stretch: 1;
+            if !root.instalando: VerticalLayout {
+                padding: 24px;
+                padding-left: 32px;
+                padding-right: 32px;
                 spacing: 14px;
-                Text { text: root.vacio; wrap: word-wrap; color: Tema.tinta; }
-                if root.busqueda != "": HorizontalLayout {
-                    alignment: start;
-                    Boton { texto: "Limpiar búsqueda"; clicked => { root.busqueda = ""; root.buscar(""); } }
+                Rectangle {
+                    height: 44px;
+                    Rectangle { y: parent.height - self.height; height: 3px; background: campo.has-focus ? Tema.foco : Tema.tinta; }
+                    if campo.text == "": Text {
+                        x: 0px;
+                        text: "Buscar entre " + root.total + " apps";
+                        color: Tema.tinta-suave;
+                        font-size: Tema.texto;
+                    }
+                    campo := TextInput {
+                        text <=> root.busqueda;
+                        font-size: Tema.texto;
+                        color: Tema.tinta;
+                        vertical-alignment: center;
+                        single-line: true;
+                        accessible-role: text-input;
+                        accessible-label: "Buscar app";
+                        edited => { root.buscar(self.text); }
+                        key-pressed(e) => {
+                            if (e.text == Key.Escape) { self.text = ""; root.buscar(""); return accept; }
+                            reject
+                        }
+                    }
                 }
-            }
-            if root.filas.length > 0: ScrollView {
-                vertical-stretch: 1;
-                property <int> columnas: (self.width > 1000px ? 3 : 2) - (root.en-instaladas ? 1 : 0);
-                property <length> ancho: (self.width - 16px) / self.columnas;
-                content-width: self.width - 16px;
-                content-height: ceil(root.filas.length / self.columnas) * 44px;
-                for fila[i] in root.filas: Casilla {
-                    x: mod(i, parent.columnas) * parent.ancho;
-                    y: floor(i / parent.columnas) * 44px;
-                    width: parent.ancho - 8px;
-                    fila: fila;
-                    ocupada: root.desinstalando || root.actualizando;
-                    alternar => { root.alternar(fila.id); }
-                    poner-al-dia => { root.poner-al-dia(fila.id); }
-                    desinstalar => { root.desinstalar(fila.id); }
-                    confirmar(si) => { root.confirmar(si); }
+                if root.sin-winget: Nota {
+                    texto: "Falta winget, el instalador de Microsoft que usa bublestart. Actualizá «Instalador de aplicación» en la Store y volvé a abrir.";
+                    boton: "Abrir la Store";
+                    clicked => { root.conseguir-winget(); }
                 }
-            }
-            HorizontalLayout {
-                spacing: 12px;
-                Boton { texto: "Guardar lista"; activo: root.se-puede-guardar; clicked => { root.guardar-lista(); } }
-                Text {
-                    min-width: 0px;
-                    text: root.aviso;
-                    font-size: Tema.chico;
-                    color: Tema.tinta;
-                    wrap: word-wrap;
-                    vertical-alignment: center;
-                    horizontal-stretch: 1;
-                    accessible-role: text;
+                if root.novedad != "": Nota {
+                    texto: root.novedad;
+                    boton: root.novedad-boton;
+                    descartable: !root.actualizando;
+                    clicked => { root.actualizar(); }
+                    descartar => { root.descartar-novedad(); }
                 }
-            }
-        }
-
-        if root.instalando: VerticalLayout {
-            Rectangle {
-                height: 72px;
-                background: Tema.tinta;
                 HorizontalLayout {
-                    padding: 29px;
-                    padding-left: 32px;
-                    padding-right: 32px;
-                    spacing: root.pasos.length > 60 ? 1px : 5px;
-                    for paso in root.pasos: Rectangle {
+                    spacing: 16px;
+                    Text {
+                        text: root.titulo;
+                        font-size: Tema.titulo;
+                        font-weight: 800;
+                        color: Tema.tinta;
+                        vertical-alignment: center;
+                        overflow: elide;
                         horizontal-stretch: 1;
-                        border-radius: 7px;
-                        background: paso.tono == 2 ? paso.color : #4a4327;
-                        if paso.tono == 1: Barra { width: 100%; height: 100%; avance: root.avance; tono: Tema.panel; }
-                        // La que falló queda a media altura: no depende solo del color.
-                        if paso.tono == 3: Rectangle { y: parent.height / 2; height: parent.height / 2; border-radius: 3.5px; background: #ff8a7a; }
+                    }
+                    if root.en-instaladas && root.desactualizadas > 1: Boton {
+                        texto: "Actualizar las " + root.desactualizadas;
+                        descripcion: "Actualizar las " + root.desactualizadas + " apps que tienen una versión nueva";
+                        activo: !root.desinstalando && !root.actualizando;
+                        clicked => { root.poner-al-dia(-1); }
+                    }
+                    if root.en-respaldo: Boton {
+                        texto: root.respaldar-texto;
+                        activo: root.se-puede-respaldar;
+                        clicked => { root.respaldar(0); }
+                    }
+                    if root.se-puede-elegir: Boton { texto: "Marcar o desmarcar todas"; clicked => { root.elegir-visibles(); } }
+                }
+                if root.en-respaldo: ScrollView {
+                    vertical-stretch: 1;
+                    content-width: self.width - 16px;
+                    content-height: pagina.preferred-height;
+                    pagina := VerticalLayout {
+                        width: parent.width - 16px;
+                        alignment: start;
+                        spacing: 10px;
+                        Text {
+                            text: "Copiá tus carpetas a otro disco antes de formatear. Los originales no se tocan y cada copia se comprueba.";
+                            wrap: word-wrap;
+                            color: Tema.tinta;
+                        }
+                        for hallado in root.hallados: Nota {
+                            texto: hallado.texto + " Al traerlo de vuelta no se pisa nada de esta PC.";
+                            boton: root.franja-activa ? "" : "Traer de vuelta";
+                            clicked => { root.restaurar(hallado.id); }
+                        }
+                        HorizontalLayout {
+                            Text { text: "Qué copiar"; font-weight: 800; color: Tema.tinta; vertical-alignment: center; horizontal-stretch: 1; }
+                            Boton { texto: "Agregar carpeta"; clicked => { root.agregar-carpeta(0); } }
+                        }
+                        Rectangle {
+                            height: ceil(root.carpetas.length / 2) * 44px;
+                            for fila[i] in root.carpetas: Casilla {
+                                x: mod(i, 2) * parent.width / 2;
+                                y: floor(i / 2) * 44px;
+                                width: parent.width / 2 - 8px;
+                                fila: fila;
+                                alternar => { root.alternar-carpeta(fila.id); }
+                            }
+                        }
+                        Text { text: "Dónde guardarlo"; font-weight: 800; color: Tema.tinta; }
+                        if root.discos.length == 0: Text {
+                            text: root.mirando-discos ? "Buscando discos" : "No hay otro disco. Conectá un pendrive o un disco externo y volvé a entrar: el de Windows se borra al formatear.";
+                            wrap: word-wrap;
+                            color: Tema.tinta-suave;
+                        }
+                        Rectangle {
+                            height: ceil(root.discos.length / 2) * 44px;
+                            for fila[i] in root.discos: Casilla {
+                                x: mod(i, 2) * parent.width / 2;
+                                y: floor(i / 2) * 44px;
+                                width: parent.width / 2 - 8px;
+                                fila: fila;
+                                alternar => { root.elegir-disco(fila.id); }
+                            }
+                        }
+                    }
+                }
+                if root.filas.length == 0 && !root.en-respaldo: VerticalLayout {
+                    vertical-stretch: 1;
+                    alignment: start;
+                    spacing: 14px;
+                    Text { text: root.vacio; wrap: word-wrap; color: Tema.tinta; }
+                    if root.busqueda != "": HorizontalLayout {
+                        alignment: start;
+                        Boton { texto: "Limpiar búsqueda"; clicked => { root.busqueda = ""; root.buscar(""); } }
+                    }
+                }
+                if root.filas.length > 0: ScrollView {
+                    vertical-stretch: 1;
+                    property <int> columnas: (self.width > 1000px ? 3 : 2) - (root.en-instaladas ? 1 : 0);
+                    property <length> ancho: (self.width - 16px) / self.columnas;
+                    content-width: self.width - 16px;
+                    content-height: ceil(root.filas.length / self.columnas) * 44px;
+                    for fila[i] in root.filas: Casilla {
+                        x: mod(i, parent.columnas) * parent.ancho;
+                        y: floor(i / parent.columnas) * 44px;
+                        width: parent.ancho - 8px;
+                        fila: fila;
+                        ocupada: root.desinstalando || root.actualizando;
+                        alternar => { root.alternar(fila.id); }
+                        poner-al-dia => { root.poner-al-dia(fila.id); }
+                        desinstalar => { root.desinstalar(fila.id); }
+                        confirmar(si) => { root.confirmar(si); }
+                    }
+                }
+                HorizontalLayout {
+                    spacing: 12px;
+                    Boton { texto: "Guardar lista"; activo: root.se-puede-guardar; clicked => { root.guardar-lista(); } }
+                    Text {
+                        min-width: 0px;
+                        text: root.aviso;
+                        font-size: Tema.chico;
+                        color: Tema.tinta;
+                        wrap: word-wrap;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                        accessible-role: text;
                     }
                 }
             }
-            ScrollView {
-                vertical-stretch: 1;
-                content-width: self.width - 16px;
-                content-height: root.pasos.length * 48px + 24px;
-                for paso[i] in root.pasos: Rectangle {
-                    x: 32px;
-                    y: 12px + i * 48px;
-                    width: parent.width - 80px;
-                    height: 48px;
-                    if paso.tono != 1: Rectangle { y: parent.height - 1px; height: 1px; background: Tema.linea; }
-                    if paso.tono == 1: Barra {
-                        y: parent.height - self.height;
-                        width: 100%;
-                        height: 6px;
-                        background: Tema.linea;
-                        avance: root.avance;
-                        tono: Tema.panel-encima;
-                        accessible-role: progress-indicator;
-                        accessible-label: paso.nombre + ", " + root.detalle;
-                    }
+
+            if root.instalando: VerticalLayout {
+                Rectangle {
+                    height: 72px;
+                    background: Tema.tinta;
                     HorizontalLayout {
-                        spacing: 20px;
-                        Text {
-                            width: 230px;
-                            text: paso.nombre;
-                            font-weight: paso.tono == 1 ? 800 : 600;
-                            color: paso.tono == 0 || paso.tono == 4 ? Tema.tinta-suave : Tema.tinta;
+                        padding: 29px;
+                        padding-left: 32px;
+                        padding-right: 32px;
+                        spacing: root.pasos.length > 60 ? 1px : 5px;
+                        for paso in root.pasos: Rectangle {
+                            horizontal-stretch: 1;
+                            border-radius: 7px;
+                            background: paso.tono == 2 ? paso.color : #4a4327;
+                            if paso.tono == 1: Barra { width: 100%; height: 100%; avance: root.avance; tono: Tema.panel; }
+                            // La que falló queda a media altura: no depende solo del color.
+                            if paso.tono == 3: Rectangle { y: parent.height / 2; height: parent.height / 2; border-radius: 3.5px; background: #ff8a7a; }
+                        }
+                    }
+                }
+                ScrollView {
+                    vertical-stretch: 1;
+                    content-width: self.width - 16px;
+                    content-height: root.pasos.length * 48px + 24px;
+                    for paso[i] in root.pasos: Rectangle {
+                        x: 32px;
+                        y: 12px + i * 48px;
+                        width: parent.width - 80px;
+                        height: 48px;
+                        if paso.tono != 1: Rectangle { y: parent.height - 1px; height: 1px; background: Tema.linea; }
+                        if paso.tono == 1: Barra {
+                            y: parent.height - self.height;
+                            width: 100%;
+                            height: 6px;
+                            background: Tema.linea;
+                            avance: root.avance;
+                            tono: Tema.panel-encima;
+                            accessible-role: progress-indicator;
+                            accessible-label: paso.nombre + ", " + root.detalle;
+                        }
+                        HorizontalLayout {
+                            spacing: 20px;
+                            Text {
+                                width: 230px;
+                                text: paso.nombre;
+                                font-weight: paso.tono == 1 ? 800 : 600;
+                                color: paso.tono == 0 || paso.tono == 4 ? Tema.tinta-suave : Tema.tinta;
+                                vertical-alignment: center;
+                                overflow: elide;
+                            }
+                            Text {
+                                horizontal-stretch: 1;
+                                text: paso.tono == 1 ? root.detalle : paso.detalle;
+                                font-size: Tema.chico;
+                                color: paso.tono == 3 ? Tema.falla : (paso.tono == 1 ? Tema.tinta : Tema.tinta-suave);
+                                vertical-alignment: center;
+                                wrap: word-wrap;
+                            }
+                        }
+                    }
+                }
+            }
+
+            if root.franja != "": Rectangle {
+                background: Tema.encima;
+                vertical-stretch: 0;
+                VerticalLayout {
+                    if root.franja-activa: Barra { height: 6px; border-radius: 0px; background: Tema.linea; avance: root.franja-parte; tono: Tema.panel-encima; }
+                    HorizontalLayout {
+                        padding: 12px;
+                        padding-left: 32px;
+                        padding-right: 32px;
+                        spacing: 12px;
+                        if root.franja-activa: Text {
+                            text: floor(root.franja-parte * 100) + " %";
+                            font-size: 24px;
+                            font-weight: 800;
+                            color: Tema.tinta;
                             vertical-alignment: center;
-                            overflow: elide;
                         }
                         Text {
-                            horizontal-stretch: 1;
-                            text: paso.tono == 1 ? root.detalle : paso.detalle;
-                            font-size: Tema.chico;
-                            color: paso.tono == 3 ? Tema.falla : (paso.tono == 1 ? Tema.tinta : Tema.tinta-suave);
-                            vertical-alignment: center;
+                            min-width: 0px;
+                            text: root.franja-activa && root.cierre-avisado ? "Si cerrás ahora, la copia queda en pausa y la podés seguir la próxima vez. Cerrá de nuevo para salir." : root.franja;
                             wrap: word-wrap;
+                            color: Tema.tinta;
+                            vertical-alignment: center;
+                            horizontal-stretch: 1;
+                            accessible-role: text;
+                        }
+                        if root.franja-otro != "": VerticalLayout {
+                            alignment: center;
+                            Boton { texto: root.franja-otro; clicked => { root.franja-secundaria(0); } }
+                        }
+                        if root.franja-boton != "": VerticalLayout {
+                            alignment: center;
+                            Boton { texto: root.franja-boton; clicked => { root.franja-principal(0); } }
                         }
                     }
                 }

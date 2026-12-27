@@ -4,8 +4,10 @@ mod actualizacion;
 mod avance;
 mod ayudante;
 mod catalogo;
+mod copia;
 mod cola;
 mod instaladas;
+mod respaldo;
 mod sistema;
 mod winget;
 
@@ -14,6 +16,8 @@ use avance::Medidor;
 use ayudante::{Accion, Ayudante, Respuesta};
 use catalogo::{Catalogo, Origen};
 use cola::{Cola, Estado};
+use copia::{Modo, tamano};
+use respaldo::Respaldo;
 use sistema::{Tarea, lanzar};
 use slint::{CloseRequestResponse, ComponentHandle, ModelRc, Timer, TimerMode, VecModel};
 use std::cell::RefCell;
@@ -25,10 +29,11 @@ use winget::Fin;
 
 slint::include_modules!();
 
-// Las dos primeras entradas del índice no son categorías del catálogo.
+// Las primeras entradas del índice no son categorías del catálogo.
 const ELEGIDAS: usize = 0;
 const INSTALADAS: usize = 1;
-const CATEGORIAS: usize = 2;
+const RESPALDO: usize = 2;
+const CATEGORIAS: usize = 3;
 const TRASPASO: &str = "elegidas.txt";
 const TIENDA_WINGET: &str = "ms-windows-store://pdp/?ProductId=9NBLGGH4NNS1";
 
@@ -81,6 +86,9 @@ struct Programa {
     parando: bool,
     novedad: Novedad,
     recien_actualizada: bool,
+    respaldo: Respaldo,
+    /// Ya se avisó que cerrar pausa el respaldo.
+    cierre_avisado: bool,
 }
 
 impl Programa {
@@ -115,6 +123,8 @@ impl Programa {
             parando: false,
             novedad: Novedad::Ninguna,
             recien_actualizada,
+            respaldo: Respaldo::cargar(),
+            cierre_avisado: false,
         }
     }
 
@@ -244,11 +254,36 @@ impl Programa {
         ui.set_actualizando(matches!(self.novedad, Novedad::Bajando(..)));
     }
 
+    /// Anota las apps que faltan instalar, por si la app se cierra o se apaga la PC. Las actualizaciones no:
+    /// al abrir se vuelven a buscar.
+    fn anotar_cola(&self) {
+        if self.al_dia {
+            return;
+        }
+        let faltan = |app: &catalogo::App| {
+            let sin_hacer = |t: &cola::Turno| !matches!(t.estado, Estado::Web | Estado::Terminada(Fin::Lista | Fin::YaEstaba | Fin::Reiniciar));
+            self.cola.turnos.iter().any(|t| sin_hacer(t) && self.catalogo.apps[t.app].origen.mismo(&app.origen))
+        };
+        let ruta = archivo_cola();
+        if self.catalogo.apps.iter().any(faltan) {
+            let _ = std::fs::create_dir_all(respaldo::local());
+            let _ = std::fs::write(ruta, self.catalogo.escribir_lista(faltan));
+        } else {
+            let _ = std::fs::remove_file(ruta);
+        }
+    }
+
+    /// Las apps esperan a que termine el respaldo.
+    fn en_fila(&self) -> bool {
+        self.respaldo.corriendo() && self.instalacion.is_none() && self.cola.quedan()
+    }
+
     fn empezar_tanda(&mut self, apps: Vec<usize>, al_dia: bool) {
         self.cola = Cola::nueva(apps);
         self.al_dia = al_dia;
         self.parando = false;
         self.por_confirmar = None;
+        self.anotar_cola();
         self.pedir_permiso();
     }
 
@@ -332,6 +367,7 @@ impl Programa {
             self.catalogo.marcar_instalada(self.cola.turnos[turno].app);
         }
         self.cola.turnos[turno].estado = estado;
+        self.anotar_cola();
     }
 
     /// Con una sola app Windows pregunta como mucho una vez: el ayudante no ahorra nada.
@@ -425,6 +461,7 @@ impl Programa {
         }
         match self.categoria {
             ELEGIDAS => self.catalogo.elegidas(),
+            RESPALDO => Vec::new(),
             INSTALADAS => {
                 let mut apps = self.catalogo.instaladas();
                 apps.sort_by_key(|&i| self.catalogo.apps[i].nueva.is_none());
@@ -442,6 +479,7 @@ impl Programa {
         let primeras = [
             Indice { nombre: "Elegidas".into(), cuenta: elegidas.len() as i32 },
             Indice { nombre: "Instaladas".into(), cuenta: instaladas as i32 },
+            Indice { nombre: "Respaldo".into(), cuenta: 0 },
         ];
         let indice = c.categorias.iter().enumerate().map(|(n, cat)| Indice {
             nombre: cat.nombre.into(),
@@ -484,16 +522,91 @@ impl Programa {
             ("Elegidas", "Todavía no elegiste ninguna. Entrá a una categoría y marcá las que quieras.".into())
         } else if self.categoria == INSTALADAS {
             ("Instaladas", "No se encontró ninguna app instalada que bublestart conozca.".into())
+        } else if self.categoria == RESPALDO {
+            ("Respaldo", String::new())
         } else {
             let vacio = "Acá aparecen las apps de esta PC o de tu lista que no están en el catálogo.";
             (c.categorias[self.categoria - CATEGORIAS].nombre, vacio.into())
         };
         ui.set_titulo(titulo.into());
         ui.set_vacio(vacio.into());
+        ui.set_en_respaldo(!buscando && self.categoria == RESPALDO);
+        self.mostrar_respaldo(ui);
+        self.mostrar_franja(ui);
+    }
+
+    fn mostrar_respaldo(&self, ui: &Ventana) {
+        let r = &self.respaldo;
+        let fila = |id: usize, nombre: &str, nota: String, elegida: bool| Fila {
+            id: id as i32,
+            nombre: nombre.into(),
+            nota: nota.into(),
+            elegida,
+            ..Default::default()
+        };
+        ui.set_carpetas(modelo(r.opciones.iter().enumerate().map(|(i, o)| {
+            let nota = o.tamano.map_or_else(|| "midiendo".into(), tamano);
+            fila(i, &o.carpeta.nombre, nota, o.elegida)
+        })));
+        ui.set_discos(modelo(r.discos.iter().enumerate().map(|(i, d)| {
+            fila(i, &d.nombre(), format!("{} libres", tamano(d.libre)), i == r.destino)
+        })));
+        ui.set_hallados(modelo(r.discos.iter().enumerate().filter_map(|(i, d)| {
+            let (bytes, _) = d.respaldo.as_ref()?;
+            Some(Hallado { id: i as i32, texto: slint::format!("{} tiene un respaldo de {}.", d.nombre(), tamano(*bytes)) })
+        })));
+        let (cuantas, bytes) = r.elegidas();
+        ui.set_mirando_discos(r.mirando());
+        ui.set_se_puede_respaldar(cuantas > 0 && !r.discos.is_empty() && !r.corriendo());
+        ui.set_respaldar_texto(match r.discos.get(r.destino) {
+            Some(d) if bytes > 0 => slint::format!("Respaldar {} en {}", tamano(bytes), d.raiz.trim_end_matches('\\')),
+            _ => "Respaldar".into(),
+        });
+    }
+
+    /// La franja de abajo: se ve en toda la app mientras haya un respaldo en marcha, a medias o recién terminado.
+    fn mostrar_franja(&self, ui: &Ventana) {
+        let (r, d) = (&self.respaldo, &self.respaldo.dato);
+        let respaldando = r.modo == Modo::Respaldar;
+        let falta = if d.falta > 0 { format!(" Faltan {}.", tamano(d.falta)) } else { String::new() };
+        let (texto, boton, otro) = match &r.estado {
+            respaldo::Estado::Nada => (String::new(), "", ""),
+            respaldo::Estado::Corriendo(_) => {
+                let que = match (d.fase, respaldando) {
+                    (0, _) => "Mirando qué hay para copiar.",
+                    (1, true) => "Copiando tus carpetas.",
+                    (1, false) => "Trayendo tus carpetas de vuelta.",
+                    _ => "Comprobando que cada copia sea igual al original.",
+                };
+                (format!("{que}{falta}"), "Pausar", "")
+            }
+            respaldo::Estado::Pausado => {
+                let que = if respaldando { "El respaldo" } else { "La restauración" };
+                let motivo = if d.mensaje.is_empty() { "quedó en pausa".into() } else { format!("se detuvo: {}", d.mensaje) };
+                (format!("{que} {motivo}.{falta}"), "Seguir", "Descartar")
+            }
+            respaldo::Estado::Listo => {
+                let que = if respaldando { "Respaldo listo" } else { "Carpetas restauradas" };
+                let archivos = if d.archivos == 1 { "1 archivo comprobado".into() } else { format!("{} archivos comprobados", d.archivos) };
+                match d.fallas {
+                    0 if d.archivos == 0 => ("Esas carpetas están vacías: no había nada para copiar.".into(), "", "Cerrar"),
+                    0 => (format!("{que}: {archivos}."), "", "Cerrar"),
+                    1 => (format!("{que}: {archivos}, pero 1 no se pudo copiar."), "Ver cuál", "Cerrar"),
+                    n => (format!("{que}: {archivos}, pero {n} no se pudieron copiar."), "Ver cuáles", "Cerrar"),
+                }
+            }
+        };
+        ui.set_franja(texto.into());
+        ui.set_franja_boton(boton.into());
+        ui.set_franja_otro(otro.into());
+        ui.set_franja_parte(d.parte());
+        ui.set_franja_activa(r.corriendo());
     }
 
     fn mostrar_instalacion(&mut self, ui: &Ventana) {
-        let esperando_permiso = self.ayudante.as_ref().is_some_and(|a| !a.conectado());
+        let en_fila = self.en_fila();
+        // Mientras la fila espera nadie le habla al ayudante: hay que atenderlo para saber si ya dieron el permiso.
+        let esperando_permiso = self.ayudante.as_mut().is_some_and(|a| !a.conectar() && a.vive());
         let avance = match (&mut self.instalacion, self.cola.en_curso()) {
             _ if esperando_permiso => avance::Avance { detalle: "Esperando el permiso de Windows".into(), parte: 0.0 },
             (Some(instalacion), Some(i)) => {
@@ -540,6 +653,11 @@ impl Programa {
         ui.set_a_reintentar(faltan as i32);
         ui.set_resumen(match (trabajando, faltan) {
             (true, _) if esperando_permiso => slint::format!("Windows te pide permiso una sola vez para {verbo} todas."),
+            (true, _) if en_fila => {
+                let falta = self.respaldo.dato.falta;
+                let falta = if falta > 0 { format!(" Faltan {}.", tamano(falta)) } else { String::new() };
+                slint::format!("Tus apps quedaron en la fila: empiezan solas cuando termine de copiar tus carpetas.{falta}")
+            }
             (true, _) if self.ayudante.is_some() => "Ya tiene permiso para todas. Va de a una y con prioridad baja, así podés seguir usando la PC.".into(),
             (true, _) if self.sin_permiso => "Sin el permiso de administrador, Windows va a preguntar por cada app que lo necesite.".into(),
             (true, _) => "Va de a una y con prioridad baja, así podés seguir usando la PC. Windows puede pedirte permiso.".into(),
@@ -579,6 +697,10 @@ fn hacer_con_permiso(accion: Accion, origen: &Origen) -> i32 {
     estado.ok().and_then(|e| e.code()).unwrap_or(-1)
 }
 
+fn archivo_cola() -> PathBuf {
+    respaldo::local().join("cola.txt")
+}
+
 fn archivo_lista() -> Option<PathBuf> {
     Some(std::env::current_exe().ok()?.with_file_name("bublestart-lista.txt"))
 }
@@ -595,7 +717,7 @@ fn modelo<T: Clone + 'static>(datos: impl Iterator<Item = T>) -> ModelRc<T> {
 }
 
 fn main() -> Result<(), slint::PlatformError> {
-    if ayudante::es_ayudante(hacer_con_permiso) {
+    if ayudante::es_ayudante(hacer_con_permiso) || respaldo::es_proceso() {
         return Ok(());
     }
     let ui = Ventana::new()?;
@@ -622,12 +744,26 @@ fn main() -> Result<(), slint::PlatformError> {
                     ui.set_aviso(aviso.into());
                     p.mostrar_catalogo(&ui);
                 }
+                let corria = p.respaldo.corriendo();
+                let (cambio, aviso) = p.respaldo.revisar();
+                if let Some(aviso) = aviso {
+                    ui.set_aviso(aviso.into());
+                }
+                if corria {
+                    p.mostrar_franja(&ui);
+                }
+                if cambio && !ui.get_instalando() {
+                    p.mostrar_catalogo(&ui);
+                }
                 if p.cola.quedan() {
-                    p.avanzar();
+                    // Instalar y copiar a la vez se pelearían por el disco.
+                    if !p.en_fila() {
+                        p.avanzar();
+                    }
                     p.mostrar_instalacion(&ui);
                 }
                 let esperando = matches!(p.novedad, Novedad::Buscando(_) | Novedad::Bajando(..));
-                if p.consulta.is_none() && p.consulta_versiones.is_none() && p.baja.is_none() && !p.cola.quedan() && !esperando {
+                if p.consulta.is_none() && p.consulta_versiones.is_none() && p.baja.is_none() && !p.cola.quedan() && !esperando && !p.respaldo.trabajando() {
                     if let Some(r) = reloj.upgrade() {
                         r.stop();
                     }
@@ -662,6 +798,7 @@ fn main() -> Result<(), slint::PlatformError> {
     }));
     ui.on_volver(accion(|p, ui| {
         p.cola = Cola::default();
+        p.anotar_cola();
         ui.set_instalando(false);
     }));
     ui.on_conseguir_winget(|| {
@@ -691,11 +828,15 @@ fn main() -> Result<(), slint::PlatformError> {
         }
     });
     ui.on_ir_a({
-        let (ui, programa) = (ui.as_weak(), programa.clone());
+        let (ui, programa, reloj) = (ui.as_weak(), programa.clone(), arrancar_reloj.clone());
         move |n| {
             let Some(ui) = ui.upgrade() else { return };
             let mut p = programa.borrow_mut();
             p.categoria = n as usize;
+            if p.categoria == RESPALDO {
+                p.respaldo.mirar();
+                reloj();
+            }
             p.por_confirmar = None;
             p.busqueda.clear();
             ui.set_busqueda("".into());
@@ -761,6 +902,56 @@ fn main() -> Result<(), slint::PlatformError> {
             reloj();
         }
     });
+    // Lo del respaldo: cada acción puede devolver algo para contar.
+    let en_respaldo = |hacer: fn(&mut Programa, usize) -> Result<(), String>| {
+        let (ui, programa, reloj) = (ui.as_weak(), programa.clone(), arrancar_reloj.clone());
+        move |i: i32| {
+            let Some(ui) = ui.upgrade() else { return };
+            let mut p = programa.borrow_mut();
+            let aviso = hacer(&mut p, i as usize).err().unwrap_or_default();
+            ui.set_aviso(aviso.into());
+            p.cierre_avisado = false;
+            ui.set_cierre_avisado(false);
+            if !ui.get_instalando() {
+                p.mostrar_catalogo(&ui);
+            }
+            p.mostrar_franja(&ui);
+            reloj();
+        }
+    };
+    ui.on_alternar_carpeta(en_respaldo(|p, i| {
+        let elegida = &mut p.respaldo.opciones[i].elegida;
+        *elegida = !*elegida;
+        Ok(())
+    }));
+    ui.on_elegir_disco(en_respaldo(|p, i| {
+        p.respaldo.destino = i;
+        Ok(())
+    }));
+    ui.on_agregar_carpeta(en_respaldo(|p, _| {
+        p.respaldo.elegir_carpeta();
+        Ok(())
+    }));
+    ui.on_respaldar(en_respaldo(|p, _| {
+        guardar_lista(&p.catalogo, &p.respaldo.lista());
+        p.respaldo.respaldar()
+    }));
+    ui.on_restaurar(en_respaldo(|p, i| p.respaldo.restaurar(i)));
+    ui.on_franja_principal(en_respaldo(|p, _| match p.respaldo.estado {
+        respaldo::Estado::Corriendo(_) => {
+            p.respaldo.pausar();
+            Ok(())
+        }
+        respaldo::Estado::Pausado => p.respaldo.seguir(),
+        _ => {
+            sistema::abrir(&p.respaldo.fallas().to_string_lossy());
+            Ok(())
+        }
+    }));
+    ui.on_franja_secundaria(en_respaldo(|p, _| {
+        p.respaldo.descartar();
+        Ok(())
+    }));
     // Desinstalar pide confirmación en la misma fila. Con `si` en falso, se arrepintió.
     ui.on_desinstalar({
         let (ui, programa) = (ui.as_weak(), programa.clone());
@@ -792,6 +983,10 @@ fn main() -> Result<(), slint::PlatformError> {
             let mut p = programa.borrow_mut();
             p.cola.parar();
             p.parando = true;
+            if p.instalacion.is_none() {
+                // Estaba esperando al respaldo: el permiso ya no hace falta.
+                p.ayudante = None;
+            }
             p.mostrar_instalacion(&ui);
         }
     });
@@ -800,7 +995,14 @@ fn main() -> Result<(), slint::PlatformError> {
         let (ui, programa) = (ui.as_weak(), programa.clone());
         move || {
             let mut p = programa.borrow_mut();
-            if !p.cola.quedan() || p.parando {
+            if p.respaldo.corriendo() && !p.cierre_avisado {
+                p.cierre_avisado = true;
+                if let Some(ui) = ui.upgrade() {
+                    ui.set_cierre_avisado(true);
+                }
+                return CloseRequestResponse::KeepWindowShown;
+            }
+            if p.instalacion.is_none() || p.parando {
                 return CloseRequestResponse::HideWindow;
             }
             if let Some(ui) = ui.upgrade() {
@@ -821,6 +1023,13 @@ fn main() -> Result<(), slint::PlatformError> {
         }
         if p.recien_actualizada {
             ui.set_aviso(slint::format!("bublestart se actualizó a la versión {}.", Version::actual()));
+        }
+        let pendientes = std::fs::read_to_string(archivo_cola()).unwrap_or_default();
+        let _ = std::fs::remove_file(archivo_cola());
+        p.catalogo.leer_lista(&pendientes);
+        if !pendientes.is_empty() && !p.catalogo.elegidas().is_empty() {
+            p.categoria = ELEGIDAS;
+            ui.set_aviso("La última vez quedaron apps sin instalar: siguen elegidas.".into());
         }
         p.consultar_instaladas();
         p.buscar_novedad();

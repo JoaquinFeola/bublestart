@@ -28,6 +28,18 @@ Mientras instala se ve el porcentaje total y qué está haciendo cada app. Lo de
 
 NVIDIA App y PSeInt no están en winget: para esas se abre su página oficial. **Parar** espera a que termine la app en curso.
 
+### Respaldo de tus carpetas
+
+En **Respaldo** copiás tus carpetas a un pendrive u otro disco antes de formatear:
+
+1. Marcá qué copiar (Escritorio, Documentos, Imágenes, Videos, Música, Descargas o las que agregues) y en qué disco. El de Windows no aparece, porque se borra al formatear. Fijate que el disco elegido no sea otra partición que también vayas a borrar.
+2. Tocá **Respaldar**. Queda todo en `Respaldo de bublestart`, junto con la app y tu lista.
+3. En el Windows nuevo, abrí `bublestart.exe` desde esa carpeta, entrá a **Respaldo** y tocá **Traer de vuelta**. Tus carpetas vuelven a su lugar y las que agregaste van a `Recuperado`, en tu carpeta de usuario.
+
+Los originales nunca se tocan. Cada copia se relee del disco y se compara con el original, así que el proceso tarda más que una copia común. Al traer de vuelta no se pisa nada: si ya hay un archivo distinto con ese nombre, el del respaldo queda al lado con «(respaldo)».
+
+Podés seguir usando la app mientras copia: abajo se ve cuánto falta. Si tocás **Instalar**, las apps quedan en la fila y empiezan solas al terminar. Si cerrás la app, se apaga la PC o se desconecta el disco, la próxima vez ofrece **Seguir** desde donde estaba. No copia lo que esté abierto en otra app ni lo que OneDrive tenga solo en la nube: al terminar te muestra cuáles fueron. Tampoco guarda programas ni sus configuraciones.
+
 ### Apps instaladas
 
 Las que ya están en la PC aparecen con un tilde fijo, en su categoría y juntas en **Instaladas**. **Desinstalar** pide confirmación en la misma fila y corre el desinstalador de la app. Las que están instaladas para toda la PC, como Chrome, necesitan el permiso de administrador y Windows lo pide en ese momento. Si winget no puede con alguna, se abre la configuración de Windows.
@@ -54,6 +66,8 @@ Windows 10 u 11 de 64 bits, internet y winget, que viene con Windows 11. Si falt
 
 ## Consumo
 
+El respaldo lo hace otra copia de bublestart, sin ventana y con prioridad baja, que se cierra al terminar o al cerrar la app.
+
 Instala una app por vez. winget y lo que él abre corren con prioridad baja y usan como mucho la mitad del procesador. Si no diste el permiso al empezar, los instaladores que lo piden los maneja Windows y pueden quedar fuera de ese límite.
 
 ## Desarrollo
@@ -70,7 +84,7 @@ El ejecutable queda en `target\release\bublestart.exe`. El que se publica pesa u
 
 La carpeta `target` es la caché de compilación: ocupa unos 3 GB, crece con el tiempo y no se sube a GitHub. Se vacía con `cargo clean`, y la compilación siguiente tarda un par de minutos.
 
-Para agregar una app, sumá una línea en `src/catalogo.txt` con su nombre y su ID, que se busca con `winget search nombre`. Lo que responde winget en cada instalación queda en `%TEMP%\bublestart`.
+Para agregar una app, sumá una línea en `src/catalogo.txt` con su nombre y su ID, que se busca con `winget search nombre`. Lo que responde winget en cada instalación queda en `%TEMP%\bublestart`; lo que está a medias, en `%LOCALAPPDATA%\bublestart`.
 
 ### Publicar una versión
 
