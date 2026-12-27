@@ -1,5 +1,10 @@
 # Cambios
 
+## 0.5.1 · 2026-12-27
+
+### Corregido
+
+- Desinstalar Chrome y otras apps que necesitan permiso de administrador, y mostrar enseguida que una app se desinstaló
 ## 0.5.0 · 2026-12-27
 
 ### Nuevo
