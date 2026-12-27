@@ -62,6 +62,9 @@ struct Programa {
     por_confirmar: Option<usize>,
     pasos: Vec<Paso>,
     consulta: Option<Tarea>,
+    consulta_versiones: Option<Tarea>,
+    /// La tanda en curso actualiza apps que ya estaban, en vez de instalar las elegidas.
+    al_dia: bool,
     parando: bool,
     novedad: Novedad,
     recien_actualizada: bool,
@@ -94,6 +97,8 @@ impl Programa {
             por_confirmar: None,
             pasos: Vec::new(),
             consulta: None,
+            consulta_versiones: None,
+            al_dia: false,
             parando: false,
             novedad: Novedad::Ninguna,
             recien_actualizada,
@@ -121,6 +126,30 @@ impl Programa {
             if let Some(origen) = Origen::leer(&id) {
                 let i = self.catalogo.buscar_o_agregar(origen);
                 self.catalogo.marcar_instalada(i);
+            }
+        }
+        let salida = self.carpeta.join("versiones.log");
+        self.consulta_versiones = lanzar(self.winget.as_deref(), &winget::ARGS_VERSIONES, salida).ok();
+        true
+    }
+
+    /// Anota qué apps instaladas tienen una versión nueva. Si winget no responde, no se ofrece actualizar.
+    fn revisar_versiones(&mut self) -> bool {
+        let Some(tarea) = &mut self.consulta_versiones else { return false };
+        if matches!(tarea.proceso.try_wait(), Ok(None)) {
+            return false;
+        }
+        let bytes = std::fs::read(&tarea.salida).unwrap_or_default();
+        self.consulta_versiones = None;
+        let tabla = String::from_utf8_lossy(&bytes);
+        for i in self.catalogo.instaladas() {
+            // Lo que está en la fila puede haberse actualizado después de la consulta.
+            if self.cola.turnos.iter().any(|t| t.app == i) {
+                continue;
+            }
+            let app = &mut self.catalogo.apps[i];
+            if let Origen::Winget(id) = &app.origen {
+                app.nueva = winget::version_nueva(&tabla, id);
             }
         }
         true
@@ -200,6 +229,14 @@ impl Programa {
         ui.set_novedad(texto.into());
         ui.set_novedad_boton(boton.into());
         ui.set_actualizando(matches!(self.novedad, Novedad::Bajando(..)));
+    }
+
+    fn empezar_tanda(&mut self, apps: Vec<usize>, al_dia: bool) {
+        self.cola = Cola::nueva(apps);
+        self.al_dia = al_dia;
+        self.parando = false;
+        self.por_confirmar = None;
+        self.pedir_permiso();
     }
 
     /// Un paso de la instalación: mira si terminó la actual y arranca la siguiente.
@@ -333,7 +370,11 @@ impl Programa {
         }
         match self.categoria {
             ELEGIDAS => self.catalogo.elegidas(),
-            INSTALADAS => self.catalogo.instaladas(),
+            INSTALADAS => {
+                let mut apps = self.catalogo.instaladas();
+                apps.sort_by_key(|&i| self.catalogo.apps[i].nueva.is_none());
+                apps
+            }
             n => (0..self.catalogo.apps.len()).filter(|&i| self.catalogo.apps[i].categoria == n - CATEGORIAS).collect(),
         }
     }
@@ -353,6 +394,9 @@ impl Programa {
         });
         ui.set_indice(modelo(primeras.into_iter().chain(indice)));
         let visibles = self.visibles();
+        let en_instaladas = !buscando && self.categoria == INSTALADAS;
+        ui.set_en_instaladas(en_instaladas);
+        ui.set_desactualizadas(c.desactualizadas().len() as i32);
         ui.set_se_puede_elegir(visibles.iter().any(|&i| !c.apps[i].instalada));
         ui.set_filas(modelo(visibles.into_iter().map(|i| {
             let app = &c.apps[i];
@@ -368,6 +412,8 @@ impl Programa {
                 nota: nota.into(),
                 elegida: app.elegida,
                 instalada: app.instalada,
+                // En las demás vistas la fila es angosta y no entran los dos botones.
+                nueva: app.nueva.as_deref().filter(|_| en_instaladas).unwrap_or_default().into(),
                 confirmar: self.por_confirmar == Some(i),
             }
         })));
@@ -401,15 +447,20 @@ impl Programa {
             }
             _ => avance::Avance { detalle: "Empezando".into(), parte: 0.0 },
         };
+        let (hecha, ya_estaba, verbo) = if self.al_dia {
+            ("Actualizada", "Ya estaba al día", "actualizar")
+        } else {
+            ("Instalada", "Ya estaba instalada", "instalar")
+        };
         let c = &self.catalogo;
         let pasos: Vec<Paso> = self.cola.turnos.iter().map(|t| {
             let app = &c.apps[t.app];
             let (tono, detalle) = match &t.estado {
                 Estado::Espera => (0, "En espera".to_string()),
                 Estado::EnCurso => (1, String::new()),
-                Estado::Terminada(Fin::Lista) => (2, "Instalada".into()),
-                Estado::Terminada(Fin::YaEstaba) => (2, "Ya estaba instalada".into()),
-                Estado::Terminada(Fin::Reiniciar) => (2, "Instalada. Reiniciá Windows para terminar".into()),
+                Estado::Terminada(Fin::Lista) => (2, hecha.into()),
+                Estado::Terminada(Fin::YaEstaba) => (2, ya_estaba.into()),
+                Estado::Terminada(Fin::Reiniciar) => (2, format!("{hecha}. Reiniciá Windows para terminar")),
                 Estado::Terminada(Fin::Fallo(motivo)) => (3, motivo.clone()),
                 Estado::Web => (2, "Se abrió su página oficial: descargala desde ahí".into()),
                 Estado::Salteada => (4, "Salteada".into()),
@@ -433,13 +484,15 @@ impl Programa {
         ui.set_parando(self.parando);
         ui.set_a_reintentar(faltan as i32);
         ui.set_resumen(match (trabajando, faltan) {
-            (true, _) if esperando_permiso => "Windows te pide permiso una sola vez para instalar todas.".into(),
+            (true, _) if esperando_permiso => slint::format!("Windows te pide permiso una sola vez para {verbo} todas."),
             (true, _) if self.ayudante.is_some() => "Ya tiene permiso para todas. Va de a una y con prioridad baja, así podés seguir usando la PC.".into(),
             (true, _) if self.sin_permiso => "Sin el permiso de administrador, Windows va a preguntar por cada app que lo necesite.".into(),
             (true, _) => "Va de a una y con prioridad baja, así podés seguir usando la PC. Windows puede pedirte permiso.".into(),
+            (false, 0) if self.al_dia && self.cola.turnos.len() == 1 => "Listo. Quedó al día.".into(),
+            (false, 0) if self.al_dia => "Listo. Quedaron al día.".into(),
             (false, 0) => "Listo. Está todo lo que elegiste.".into(),
-            (false, 1) => "Terminó, pero quedó 1 sin instalar.".into(),
-            (false, n) => slint::format!("Terminó, pero quedaron {n} sin instalar."),
+            (false, 1) => slint::format!("Terminó, pero quedó 1 sin {verbo}."),
+            (false, n) => slint::format!("Terminó, pero quedaron {n} sin {verbo}."),
         });
         ui.set_instalando(true);
     }
@@ -499,7 +552,8 @@ fn main() -> Result<(), slint::PlatformError> {
             r.start(TimerMode::Repeated, Duration::from_millis(400), move || {
                 let Some(ui) = ui.upgrade() else { return };
                 let mut p = programa.borrow_mut();
-                if p.revisar_consulta() && !ui.get_instalando() {
+                let cambio = p.revisar_consulta() | p.revisar_versiones();
+                if cambio && !ui.get_instalando() {
                     p.mostrar_catalogo(&ui);
                 }
                 if p.revisar_novedad() {
@@ -514,7 +568,7 @@ fn main() -> Result<(), slint::PlatformError> {
                     p.mostrar_instalacion(&ui);
                 }
                 let esperando = matches!(p.novedad, Novedad::Buscando(_) | Novedad::Bajando(..));
-                if p.consulta.is_none() && p.baja.is_none() && !p.cola.quedan() && !esperando {
+                if p.consulta.is_none() && p.consulta_versiones.is_none() && p.baja.is_none() && !p.cola.quedan() && !esperando {
                     if let Some(r) = reloj.upgrade() {
                         r.stop();
                     }
@@ -613,10 +667,25 @@ fn main() -> Result<(), slint::PlatformError> {
         move || {
             let Some(ui) = ui.upgrade() else { return };
             let mut p = programa.borrow_mut();
-            p.cola = Cola::nueva(p.catalogo.elegidas());
-            p.pedir_permiso();
-            p.parando = false;
-            p.por_confirmar = None;
+            let elegidas = p.catalogo.elegidas();
+            p.empezar_tanda(elegidas, false);
+            p.mostrar_instalacion(&ui);
+            reloj();
+        }
+    });
+    // Con una app instalada, `winget install` la actualiza: sirve la misma fila. -1 son todas.
+    ui.on_poner_al_dia({
+        let (ui, programa, reloj) = (ui.as_weak(), programa.clone(), arrancar_reloj.clone());
+        move |i| {
+            let Some(ui) = ui.upgrade() else { return };
+            let mut p = programa.borrow_mut();
+            let mut apps = p.catalogo.desactualizadas();
+            apps.retain(|&a| i < 0 || a == i as usize);
+            if apps.is_empty() || p.baja.is_some() {
+                return;
+            }
+            ui.set_aviso("".into());
+            p.empezar_tanda(apps, true);
             p.mostrar_instalacion(&ui);
             reloj();
         }

@@ -148,6 +148,20 @@ pub fn leer_export(json: &str) -> Vec<String> {
         .collect()
 }
 
+/// Lista las apps instaladas que tienen una versión nueva. No actualiza nada.
+pub const ARGS_VERSIONES: [&str; 5] =
+    ["upgrade", "--source", "winget", "--accept-source-agreements", "--disable-interactivity"];
+
+/// La versión nueva de una app en la tabla de `winget upgrade`. No mira los encabezados, que cambian con el idioma:
+/// busca la fila que tiene el ID después del nombre y antes de las dos versiones.
+pub fn version_nueva(tabla: &str, id: &str) -> Option<String> {
+    tabla.split(['\r', '\n']).find_map(|fila| {
+        let partes: Vec<&str> = fila.split_whitespace().collect();
+        let lugar = partes.iter().rposition(|p| p.eq_ignore_ascii_case(id))?;
+        (lugar > 0 && partes.len() > lugar + 2).then(|| partes[partes.len() - 1].into())
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -187,6 +201,21 @@ mod tests {
         let bajando = "Descargando https://x.com/a.exe\r\n  \\  \r  ██▒▒  1 MB / 9 MB";
         assert_eq!(fase(bajando), Fase::Descargando("https://x.com/a.exe"));
         assert_eq!(fase(&format!("{bajando}\r\nEl hash se verificó correctamente\r\n")), Fase::Instalando);
+    }
+
+    #[test]
+    fn encuentra_las_versiones_nuevas_en_cualquier_idioma() {
+        let tabla = "\r   - \r\r\nNombre      Id              Versión  Disponible\r\n-----------------\r\n\
+            Krita (x64) 5.3.3 (git 858d352) KDE.Krita       5.3.3.0  5.3.5.0\r\n\
+            Python Launcher Python.Launcher < 3.14.7 3.15.3\r\n\
+            Sigil 2.8.1 Sigil-Ebook.Sigil 2.8.1 2.8.7\r\n3 actualizaciones disponibles.\r\n";
+        assert_eq!(version_nueva(tabla, "KDE.Krita").as_deref(), Some("5.3.5.0"));
+        assert_eq!(version_nueva(tabla, "python.launcher").as_deref(), Some("3.15.3"));
+        assert_eq!(version_nueva(tabla, "Sigil-Ebook.Sigil").as_deref(), Some("2.8.7"));
+        for ajeno in ["Sigil", "KDE.Krita.Beta", "Git.Git", "Disponible"] {
+            assert_eq!(version_nueva(tabla, ajeno), None, "{ajeno}");
+        }
+        assert_eq!(version_nueva("", "Git.Git"), None);
     }
 
     #[test]

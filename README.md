@@ -30,7 +30,9 @@ NVIDIA App y PSeInt no están en winget: para esas se abre su página oficial. *
 
 ### Apps instaladas
 
-Las que ya están en la PC aparecen con un tilde fijo, en su categoría y juntas en **Instaladas**. **Desinstalar** pide confirmación en la misma fila y corre el desinstalador de la app; si winget no puede con alguna, se abre la configuración de Windows. bublestart no actualiza apps ya instaladas.
+Las que ya están en la PC aparecen con un tilde fijo, en su categoría y juntas en **Instaladas**. **Desinstalar** pide confirmación en la misma fila y corre el desinstalador de la app; si winget no puede con alguna, se abre la configuración de Windows.
+
+En **Instaladas**, las que tienen una versión nueva van primero y dicen cuál salió. **Actualizar** pone al día esa app y, si hay más de una, el botón de arriba las actualiza todas con un solo permiso. Conviene cerrarlas antes. Nada se actualiza sin que lo pidas. Las apps de la Microsoft Store no aparecen con ese botón: las actualiza la Store.
 
 ### Actualizar bublestart
 

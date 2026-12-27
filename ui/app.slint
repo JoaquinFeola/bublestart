@@ -3,7 +3,7 @@ import "fonts/BricolageGrotesque-Regular.ttf";
 import "fonts/BricolageGrotesque-SemiBold.ttf";
 import "fonts/BricolageGrotesque-ExtraBold.ttf";
 
-export struct Fila { id: int, nombre: string, nota: string, elegida: bool, instalada: bool, confirmar: bool }
+export struct Fila { id: int, nombre: string, nota: string, elegida: bool, instalada: bool, nueva: string, confirmar: bool }
 export struct Indice { nombre: string, cuenta: int }
 // tono: 0 en espera, 1 en curso, 2 bien, 3 falló, 4 salteada
 export struct Paso { nombre: string, detalle: string, tono: int, color: color }
@@ -29,6 +29,8 @@ component Boton inherits Rectangle {
     in property <bool> principal: false;
     // Para las filas: sin borde y más bajo, así no compite con los demás.
     in property <bool> liviano: false;
+    // Entre dos livianos, el que se espera que toque.
+    in property <bool> fuerte: false;
     in property <string> descripcion: texto;
     callback clicked();
     height: principal ? 54px : (liviano ? 32px : 40px);
@@ -47,10 +49,10 @@ component Boton inherits Rectangle {
         Text {
             text: texto;
             font-size: principal ? 20px : Tema.chico;
-            font-weight: liviano && !t.has-hover ? 400 : 600;
+            font-weight: liviano && !fuerte && !t.has-hover ? 400 : 600;
             horizontal-alignment: center;
             vertical-alignment: center;
-            color: principal ? (activo ? white : #4a3d0a) : (!activo ? #7a7259 : (liviano && !t.has-hover ? Tema.tinta-suave : Tema.tinta));
+            color: principal ? (activo ? white : #4a3d0a) : (!activo ? #7a7259 : (liviano && !fuerte && !t.has-hover ? Tema.tinta-suave : Tema.tinta));
         }
     }
     f := FocusScope {
@@ -73,6 +75,7 @@ component Casilla inherits Rectangle {
     // Hay otra desinstalación en curso.
     in property <bool> ocupada;
     callback alternar();
+    callback poner-al-dia();
     callback desinstalar();
     callback confirmar(bool);
     property <bool> encima;
@@ -143,10 +146,25 @@ component Casilla inherits Rectangle {
             vertical-alignment: center;
             horizontal-stretch: 0;
         }
+        if fila.nueva != "" && fila.nota == "" && !fila.confirmar: Text {
+            text: "Salió la " + fila.nueva;
+            font-size: Tema.chico;
+            color: Tema.tinta-suave;
+            vertical-alignment: center;
+            horizontal-stretch: 0;
+        }
         if fila.instalada && fila.nota == "": VerticalLayout {
             alignment: center;
             HorizontalLayout {
                 spacing: 4px;
+                if !fila.confirmar && fila.nueva != "": Boton {
+                    liviano: true;
+                    fuerte: true;
+                    activo: !root.ocupada;
+                    texto: "Actualizar";
+                    descripcion: "Actualizar " + fila.nombre + " a la " + fila.nueva;
+                    clicked => { root.poner-al-dia(); }
+                }
                 if !fila.confirmar: Boton {
                     liviano: true;
                     activo: !root.ocupada;
@@ -286,6 +304,8 @@ export component Ventana inherits Window {
     in property <int> total;
     in property <bool> se-puede-elegir;
     in property <bool> se-puede-guardar;
+    in property <bool> en-instaladas;
+    in property <int> desactualizadas;
     in property <bool> desinstalando;
     in property <bool> sin-winget;
     in property <string> aviso;
@@ -313,6 +333,7 @@ export component Ventana inherits Window {
     callback elegir-visibles();
     callback desinstalar(int);
     callback confirmar(bool);
+    callback poner-al-dia(int);
     callback guardar-lista();
     callback instalar();
     callback parar();
@@ -461,6 +482,12 @@ export component Ventana inherits Window {
                     overflow: elide;
                     horizontal-stretch: 1;
                 }
+                if root.en-instaladas && root.desactualizadas > 1: Boton {
+                    texto: "Actualizar las " + root.desactualizadas;
+                    descripcion: "Actualizar las " + root.desactualizadas + " apps que tienen una versión nueva";
+                    activo: !root.desinstalando && !root.actualizando;
+                    clicked => { root.poner-al-dia(-1); }
+                }
                 if root.se-puede-elegir: Boton { texto: "Marcar o desmarcar todas"; clicked => { root.elegir-visibles(); } }
             }
             if root.filas.length == 0: VerticalLayout {
@@ -475,7 +502,7 @@ export component Ventana inherits Window {
             }
             if root.filas.length > 0: ScrollView {
                 vertical-stretch: 1;
-                property <int> columnas: self.width > 1000px ? 3 : 2;
+                property <int> columnas: (self.width > 1000px ? 3 : 2) - (root.en-instaladas ? 1 : 0);
                 property <length> ancho: (self.width - 16px) / self.columnas;
                 content-width: self.width - 16px;
                 content-height: ceil(root.filas.length / self.columnas) * 44px;
@@ -486,6 +513,7 @@ export component Ventana inherits Window {
                     fila: fila;
                     ocupada: root.desinstalando || root.actualizando;
                     alternar => { root.alternar(fila.id); }
+                    poner-al-dia => { root.poner-al-dia(fila.id); }
                     desinstalar => { root.desinstalar(fila.id); }
                     confirmar(si) => { root.confirmar(si); }
                 }

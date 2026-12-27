@@ -48,6 +48,8 @@ pub struct App {
     /// Comienzo de su nombre en "Aplicaciones instaladas", en minúsculas.
     pub registro: String,
     pub instalada: bool,
+    /// Versión a la que se puede actualizar, si está instalada y salió una nueva.
+    pub nueva: Option<String>,
     pub elegida: bool,
 }
 
@@ -84,6 +86,7 @@ impl Catalogo {
                 origen,
                 registro: partes.next().unwrap_or(nombre).to_lowercase(),
                 instalada: false,
+                nueva: None,
                 elegida: false,
             });
         }
@@ -103,6 +106,7 @@ impl Catalogo {
             origen,
             registro: String::new(),
             instalada: false,
+            nueva: None,
             elegida: false,
         });
         self.apps.len() - 1
@@ -116,9 +120,15 @@ impl Catalogo {
         (0..self.apps.len()).filter(|&i| self.apps[i].instalada).collect()
     }
 
+    /// Las instaladas que tienen una versión nueva.
+    pub fn desactualizadas(&self) -> Vec<usize> {
+        (0..self.apps.len()).filter(|&i| self.apps[i].instalada && self.apps[i].nueva.is_some()).collect()
+    }
+
     /// Una app instalada no se puede elegir: ya no hay nada que instalar.
     pub fn marcar_instalada(&mut self, i: usize) {
         self.apps[i].instalada = true;
+        self.apps[i].nueva = None;
         self.apps[i].elegida = false;
     }
 
@@ -218,6 +228,19 @@ mod tests {
         let mut otra = Catalogo::cargar();
         otra.leer_lista(&lista);
         assert_eq!(otra.elegidas().len(), 2, "en la PC nueva hay que instalarla");
+    }
+
+    #[test]
+    fn deja_de_estar_desactualizada_al_actualizarla_o_sacarla() {
+        let mut c = Catalogo::cargar();
+        for i in [0, 1] {
+            c.marcar_instalada(i);
+            c.apps[i].nueva = Some("2.0".into());
+        }
+        assert_eq!(c.desactualizadas(), [0, 1]);
+        c.marcar_instalada(0);
+        c.apps[1].instalada = false;
+        assert!(c.desactualizadas().is_empty());
     }
 
     #[test]
