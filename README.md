@@ -22,6 +22,12 @@ Sin lista también sirve: entrá a cada categoría o usá el buscador. Si marcá
 
 Windows puede pedir permiso para algunas apps, así que conviene quedarse cerca. NVIDIA App y PSeInt no están en winget: para esas se abre su página oficial. **Parar** espera a que termine la app en curso.
 
+### Actualizar bublestart
+
+Al abrir, la app busca en GitHub si hay una versión nueva. Si la hay, lo avisa arriba del catálogo: **Actualizar y reiniciar** la descarga, la verifica, reemplaza el `.exe` y vuelve a abrir con las mismas apps marcadas. **Ahora no** esconde el aviso hasta la próxima vez. Nunca se actualiza sola.
+
+Funciona a partir de la versión 0.3.0; las anteriores hay que cambiarlas a mano una vez. Si la instalaste, la lista de aplicaciones de Windows sigue mostrando la versión con la que la instalaste.
+
 ## Requisitos
 
 Windows 10 u 11 de 64 bits, internet y winget, que viene con Windows 11. Si falta, la app lo avisa y abre la Store para conseguirlo.
@@ -30,6 +36,7 @@ Windows 10 u 11 de 64 bits, internet y winget, que viene con Windows 11. Si falt
 
 - Descarga con winget desde el repositorio de Microsoft o la Microsoft Store. winget compara cada instalador con su huella publicada y, si no coincide, no lo ejecuta. bublestart nunca saltea esa verificación.
 - Llama a winget por su ruta fija y con el ID exacto de cada app. De una lista solo acepta IDs válidos; las direcciones web que no estén en el catálogo se ignoran.
+- Para actualizarse descarga solo por HTTPS desde las releases de este repositorio y compara el archivo con `SHA256SUMS.txt`; si no coincide, no lo usa. Usa el `curl.exe` de Windows. Es la única consulta que hace por su cuenta, además de las de winget, y no envía datos tuyos.
 - El `.exe` no está firmado, así que SmartScreen puede advertir al abrirlo. Cada release incluye `SHA256SUMS.txt` y un comprobante de que se compiló en GitHub a partir de este código: `gh attestation verify archivo.exe --repo JoaquinFeola/bublestart`.
 
 ## Consumo

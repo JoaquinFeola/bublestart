@@ -176,6 +176,38 @@ component Entrada inherits Rectangle {
     }
 }
 
+// Aviso dentro del catálogo, con lo que se puede hacer al lado.
+component Nota inherits Rectangle {
+    in property <string> texto;
+    in property <string> boton;
+    in property <bool> descartable: false;
+    callback clicked();
+    callback descartar();
+    background: Tema.encima;
+    border-radius: 8px;
+    HorizontalLayout {
+        padding: 14px;
+        spacing: 12px;
+        Text {
+            min-width: 0px;
+            text: texto;
+            wrap: word-wrap;
+            color: Tema.tinta;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+            accessible-role: text;
+        }
+        if descartable: VerticalLayout {
+            alignment: center;
+            Boton { texto: "Ahora no"; clicked => { descartar(); } }
+        }
+        if boton != "": VerticalLayout {
+            alignment: center;
+            Boton { texto: boton; clicked => { root.clicked(); } }
+        }
+    }
+}
+
 export component Ventana inherits Window {
     title: "bublestart";
     icon: @image-url("bublestart.png");
@@ -198,6 +230,9 @@ export component Ventana inherits Window {
     in property <bool> hay-instaladas;
     in property <bool> sin-winget;
     in property <string> aviso;
+    in property <string> novedad;
+    in property <string> novedad-boton;
+    in property <bool> actualizando;
     in-out property <string> busqueda;
     // Instalación
     in property <bool> instalando;
@@ -219,6 +254,8 @@ export component Ventana inherits Window {
     callback reintentar();
     callback volver();
     callback conseguir-winget();
+    callback actualizar();
+    callback descartar-novedad();
 
     HorizontalLayout {
         Rectangle {
@@ -267,7 +304,8 @@ export component Ventana inherits Window {
                 }
                 if !root.instalando: Boton {
                     principal: true;
-                    activo: root.elegidas > 0 && !root.sin-winget;
+                    // Al terminar la descarga se reinicia: no puede haber una instalación en el medio.
+                    activo: root.elegidas > 0 && !root.sin-winget && !root.actualizando;
                     texto: "Instalar";
                     clicked => { root.instalar(); }
                 }
@@ -324,24 +362,17 @@ export component Ventana inherits Window {
                     }
                 }
             }
-            if root.sin-winget: Rectangle {
-                background: Tema.encima;
-                border-radius: 8px;
-                HorizontalLayout {
-                    padding: 14px;
-                    spacing: 16px;
-                    Text {
-                        text: "Falta winget, el instalador de Microsoft que usa bublestart. Actualizá «Instalador de aplicación» en la Store y volvé a abrir.";
-                        wrap: word-wrap;
-                        color: Tema.tinta;
-                        vertical-alignment: center;
-                        horizontal-stretch: 1;
-                    }
-                    VerticalLayout {
-                        alignment: center;
-                        Boton { texto: "Abrir la Store"; clicked => { root.conseguir-winget(); } }
-                    }
-                }
+            if root.sin-winget: Nota {
+                texto: "Falta winget, el instalador de Microsoft que usa bublestart. Actualizá «Instalador de aplicación» en la Store y volvé a abrir.";
+                boton: "Abrir la Store";
+                clicked => { root.conseguir-winget(); }
+            }
+            if root.novedad != "": Nota {
+                texto: root.novedad;
+                boton: root.novedad-boton;
+                descartable: !root.actualizando;
+                clicked => { root.actualizar(); }
+                descartar => { root.descartar-novedad(); }
             }
             HorizontalLayout {
                 spacing: 16px;

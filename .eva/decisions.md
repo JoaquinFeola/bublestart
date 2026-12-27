@@ -8,3 +8,5 @@
 - 2026-12-27 · Diseño: amarillo con casilleros + índice de categorías + bloques de progreso · user · Mezcla de las tres propuestas
 - 2026-12-27 · Repositorio público, con release automática en cada feat/fix a main (git-cliff + Inno Setup) · user · Compartir la app sin pasos a mano
 - 2026-12-27 · Logo: Despegue (8), el personaje amarillo con el globo de chicle · user · Probó versiones menos tiernas y prefirió la original
+- 2026-12-27 · Aviso de versión nueva al abrir, con descarga dentro de la app; nunca se actualiza sola · user · No tener que ir a GitHub a buscarla
+- 2026-12-27 · Descarga con curl.exe de Windows y huella con BCrypt; un solo camino (reemplazar el .exe) para portable e instalada · Claude · Sin dependencias ni hilos nuevos

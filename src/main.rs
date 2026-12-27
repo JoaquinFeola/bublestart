@@ -1,15 +1,18 @@
 #![cfg_attr(not(test), windows_subsystem = "windows")]
 
+mod actualizacion;
 mod catalogo;
 mod cola;
 mod instaladas;
 mod sistema;
 mod winget;
 
+use actualizacion::Version;
 use catalogo::{Catalogo, Origen};
 use cola::{Cola, Estado};
 use slint::{CloseRequestResponse, ComponentHandle, ModelRc, Timer, TimerMode, VecModel};
 use std::cell::RefCell;
+use std::ffi::OsStr;
 use std::fs::File;
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
@@ -21,12 +24,22 @@ use winget::Fin;
 slint::include_modules!();
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+const TRASPASO: &str = "elegidas.txt";
 const TIENDA_WINGET: &str = "ms-windows-store://pdp/?ProductId=9NBLGGH4NNS1";
 
 struct Tarea {
     proceso: Child,
     salida: PathBuf,
     _freno: Option<sistema::Freno>,
+}
+
+/// En qué anda la búsqueda de una versión nueva de bublestart.
+enum Novedad {
+    Ninguna,
+    Buscando(Tarea),
+    Hay(Version),
+    Bajando(Version, Tarea),
+    Fallo(String),
 }
 
 struct Programa {
@@ -39,34 +52,44 @@ struct Programa {
     instalacion: Option<Tarea>,
     consulta: Option<Tarea>,
     parando: bool,
+    novedad: Novedad,
+    recien_actualizada: bool,
 }
 
 impl Programa {
     fn nuevo() -> Self {
         let mut catalogo = Catalogo::cargar();
         marcar_instaladas(&mut catalogo, &instaladas::nombres());
-        if let Some(texto) = archivo_lista().and_then(|r| std::fs::read_to_string(r).ok()) {
+        let carpeta = std::env::temp_dir().join("bublestart");
+        // Si viene de actualizarse, sigue con lo que estaba elegido en vez de la lista guardada.
+        let traspaso = carpeta.join(TRASPASO);
+        let elegidas = std::fs::read_to_string(&traspaso).ok();
+        let _ = std::fs::remove_file(&traspaso);
+        let recien_actualizada = elegidas.is_some();
+        if let Some(texto) = elegidas.or_else(|| std::fs::read_to_string(archivo_lista()?).ok()) {
             catalogo.leer_lista(&texto);
         }
         Self {
             catalogo,
             winget: winget::ruta(),
-            carpeta: std::env::temp_dir().join("bublestart"),
+            carpeta,
             categoria: 1,
             busqueda: String::new(),
             cola: Cola::default(),
             instalacion: None,
             consulta: None,
             parando: false,
+            novedad: Novedad::Ninguna,
+            recien_actualizada,
         }
     }
 
-    /// Lanza winget sin ventana y con su salida a un archivo: así no hace falta un hilo que la lea.
-    fn lanzar(&self, args: &[&str], salida: PathBuf) -> std::io::Result<Tarea> {
-        let winget = self.winget.as_ref().ok_or(std::io::ErrorKind::NotFound)?;
+    /// Lanza un programa sin ventana y con su salida a un archivo: así no hace falta un hilo que la lea.
+    fn lanzar<A: AsRef<OsStr>>(&self, programa: Option<&Path>, args: &[A], salida: PathBuf) -> std::io::Result<Tarea> {
+        let programa = programa.ok_or(std::io::ErrorKind::NotFound)?;
         std::fs::create_dir_all(&self.carpeta)?;
         let archivo = File::create(&salida)?;
-        let proceso = Command::new(winget)
+        let proceso = Command::new(programa)
             .args(args)
             .stdin(Stdio::null())
             .stderr(archivo.try_clone()?)
@@ -82,7 +105,7 @@ impl Programa {
         let json = self.carpeta.join("instaladas.json");
         let destino = json.to_string_lossy().into_owned();
         let args = ["export", "-o", &destino, "--source", "winget", "--accept-source-agreements", "--disable-interactivity"];
-        let tarea = self.lanzar(&args, self.carpeta.join("instaladas.log"));
+        let tarea = self.lanzar(self.winget.as_deref(), &args, self.carpeta.join("instaladas.log"));
         self.consulta = tarea.ok().map(|t| Tarea { salida: json, ..t });
     }
 
@@ -101,6 +124,82 @@ impl Programa {
             }
         }
         true
+    }
+
+    /// Sin internet o sin curl no dice nada: buscar versiones no tiene que molestar.
+    fn buscar_novedad(&mut self) {
+        let tarea = self.lanzar(actualizacion::curl().as_deref(), &actualizacion::args_buscar(), self.carpeta.join("version.log"));
+        self.novedad = tarea.map_or(Novedad::Ninguna, Novedad::Buscando);
+    }
+
+    fn descargas(&self) -> (PathBuf, PathBuf) {
+        (self.carpeta.join("bublestart-nueva.exe"), self.carpeta.join("SHA256SUMS.txt"))
+    }
+
+    fn bajar_novedad(&mut self) {
+        let Novedad::Hay(version) = self.novedad else { return };
+        let (exe, huellas) = self.descargas();
+        let args = actualizacion::args_bajar(version, &exe, &huellas);
+        self.novedad = match self.lanzar(actualizacion::curl().as_deref(), &args, self.carpeta.join("actualizacion.log")) {
+            Ok(tarea) => Novedad::Bajando(version, tarea),
+            Err(e) => Novedad::Fallo(format!("no se pudo empezar la descarga ({e})")),
+        };
+    }
+
+    /// Mira si terminó la búsqueda o la descarga. `true` si cambió algo.
+    fn revisar_novedad(&mut self) -> bool {
+        let (Novedad::Buscando(tarea) | Novedad::Bajando(_, tarea)) = &mut self.novedad else { return false };
+        let bien = match tarea.proceso.try_wait() {
+            Ok(None) => return false,
+            Ok(Some(estado)) => estado.success(),
+            Err(_) => false,
+        };
+        self.novedad = match std::mem::replace(&mut self.novedad, Novedad::Ninguna) {
+            Novedad::Buscando(tarea) => {
+                // Para este momento la versión reemplazada ya se cerró y se puede borrar.
+                if let Ok(exe) = std::env::current_exe() {
+                    let _ = std::fs::remove_file(actualizacion::anterior(&exe));
+                }
+                let salida = std::fs::read_to_string(&tarea.salida).unwrap_or_default();
+                actualizacion::leer_busqueda(&salida, Version::actual()).map_or(Novedad::Ninguna, Novedad::Hay)
+            }
+            Novedad::Bajando(..) if !bien => Novedad::Fallo("se cortó la descarga".into()),
+            Novedad::Bajando(version, _) => match self.reiniciar_en(version) {
+                Ok(()) => Novedad::Ninguna,
+                Err(motivo) => Novedad::Fallo(motivo),
+            },
+            otra => otra,
+        };
+        true
+    }
+
+    /// Pone la versión descargada, la abre con las mismas apps elegidas y cierra esta.
+    fn reiniciar_en(&self, version: Version) -> Result<(), String> {
+        let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+        let (bajado, huellas) = self.descargas();
+        let puesta = actualizacion::aplicar(version, &bajado, &huellas, &exe);
+        let _ = std::fs::remove_file(&bajado);
+        let _ = std::fs::remove_file(&huellas);
+        puesta?;
+        let _ = std::fs::write(self.carpeta.join(TRASPASO), self.catalogo.escribir_lista());
+        Command::new(&exe).spawn().map_err(|e| format!("ya está la versión nueva, pero no se pudo abrir ({e})"))?;
+        slint::quit_event_loop().map_err(|e| e.to_string())
+    }
+
+    fn mostrar_novedad(&self, ui: &Ventana) {
+        let (texto, boton) = match &self.novedad {
+            Novedad::Ninguna | Novedad::Buscando(_) => (String::new(), ""),
+            Novedad::Hay(v) => (format!("Hay una versión nueva de bublestart: {v}."), "Actualizar y reiniciar"),
+            Novedad::Bajando(v, _) => {
+                (format!("Descargando bublestart {v}. Al terminar se reinicia y conserva lo que elegiste."), "")
+            }
+            Novedad::Fallo(motivo) => {
+                (format!("No se pudo actualizar: {motivo}. Podés bajarla de su página."), "Abrir la página")
+            }
+        };
+        ui.set_novedad(texto.into());
+        ui.set_novedad_boton(boton.into());
+        ui.set_actualizando(matches!(self.novedad, Novedad::Bajando(..)));
     }
 
     /// Un paso de la instalación: mira si terminó la actual y arranca la siguiente.
@@ -127,7 +226,7 @@ impl Programa {
             }
             let args = winget::args_instalar(&origen).unwrap_or_default();
             let registro = self.carpeta.join(format!("{}.log", origen.texto().replace(':', "-")));
-            match self.lanzar(&args, registro) {
+            match self.lanzar(self.winget.as_deref(), &args, registro) {
                 Ok(tarea) => {
                     self.instalacion = Some(tarea);
                     return;
@@ -257,7 +356,7 @@ fn modelo<T: Clone + 'static>(datos: impl Iterator<Item = T>) -> ModelRc<T> {
 fn main() -> Result<(), slint::PlatformError> {
     let ui = Ventana::new()?;
     let programa = Rc::new(RefCell::new(Programa::nuevo()));
-    // Solo corre mientras hay un proceso de winget: en reposo la app no gasta procesador.
+    // Solo corre mientras hay un proceso de winget o una descarga: en reposo la app no gasta procesador.
     let reloj = Rc::new(Timer::default());
 
     let arrancar_reloj = {
@@ -271,11 +370,15 @@ fn main() -> Result<(), slint::PlatformError> {
                 if p.revisar_consulta() && !ui.get_instalando() {
                     p.mostrar_catalogo(&ui);
                 }
+                if p.revisar_novedad() {
+                    p.mostrar_novedad(&ui);
+                }
                 if p.cola.quedan() {
                     p.avanzar();
                     p.mostrar_instalacion(&ui);
                 }
-                if p.consulta.is_none() && !p.cola.quedan() {
+                let esperando = matches!(p.novedad, Novedad::Buscando(_) | Novedad::Bajando(..));
+                if p.consulta.is_none() && !p.cola.quedan() && !esperando {
                     if let Some(r) = reloj.upgrade() {
                         r.stop();
                     }
@@ -320,6 +423,29 @@ fn main() -> Result<(), slint::PlatformError> {
     }));
     ui.on_conseguir_winget(|| {
         sistema::abrir(TIENDA_WINGET);
+    });
+    ui.on_actualizar({
+        let (ui, programa, reloj) = (ui.as_weak(), programa.clone(), arrancar_reloj.clone());
+        move || {
+            let Some(ui) = ui.upgrade() else { return };
+            let mut p = programa.borrow_mut();
+            if matches!(p.novedad, Novedad::Fallo(_)) {
+                sistema::abrir(actualizacion::PAGINA);
+                return;
+            }
+            p.bajar_novedad();
+            p.mostrar_novedad(&ui);
+            reloj();
+        }
+    });
+    ui.on_descartar_novedad({
+        let (ui, programa) = (ui.as_weak(), programa.clone());
+        move || {
+            let Some(ui) = ui.upgrade() else { return };
+            let mut p = programa.borrow_mut();
+            p.novedad = Novedad::Ninguna;
+            p.mostrar_novedad(&ui);
+        }
     });
     ui.on_ir_a({
         let (ui, programa) = (ui.as_weak(), programa.clone());
@@ -407,9 +533,18 @@ fn main() -> Result<(), slint::PlatformError> {
             p.categoria = 0;
             ui.set_aviso("Se cargó tu lista guardada.".into());
         }
+        if p.recien_actualizada {
+            ui.set_aviso(slint::format!("bublestart se actualizó a la versión {}.", Version::actual()));
+        }
         p.consultar_instaladas();
+        p.buscar_novedad();
         p.mostrar_catalogo(&ui);
     }
     arrancar_reloj();
-    ui.run()
+    ui.run()?;
+    // Una descarga a medias no sigue después de cerrar.
+    if let Novedad::Buscando(tarea) | Novedad::Bajando(_, tarea) = &mut programa.borrow_mut().novedad {
+        let _ = tarea.proceso.kill();
+    }
+    Ok(())
 }
