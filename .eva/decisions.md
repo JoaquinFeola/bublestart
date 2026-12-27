@@ -10,3 +10,4 @@
 - 2026-12-27 · Logo: Despegue (8), el personaje amarillo con el globo de chicle · user · Probó versiones menos tiernas y prefirió la original
 - 2026-12-27 · Aviso de versión nueva al abrir, con descarga dentro de la app; nunca se actualiza sola · user · No tener que ir a GitHub a buscarla
 - 2026-12-27 · Descarga con curl.exe de Windows y huella con BCrypt; un solo camino (reemplazar el .exe) para portable e instalada · Claude · Sin dependencias ni hilos nuevos
+- 2026-12-27 · Sin información de depuración de bibliotecas y LTO "thin" en local, "fat" solo al publicar · Claude · target/debug pasó de 7,7 a 1,7 GB y recompilar la versión final de unos 80 a 29 s

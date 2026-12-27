@@ -12,9 +12,19 @@ windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Securit
 slint-build = "1.19.1"
 winresource = "0.1.34"
 
+# Sin información de depuración de las bibliotecas: `target` pesa mucho menos. La propia conserva los números de línea.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
+[profile.dev.build-override]
+debug = false
+
 [profile.release]
 opt-level = "s"
-lto = true
+lto = "thin" # la release usa "fat": tarda el triple y el .exe pesa un 7 % menos
 codegen-units = 1
 panic = "abort"
 strip = true

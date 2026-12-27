@@ -57,6 +57,7 @@ jobs:
         env:
           VERSION: ${{ steps.version.outputs.version }}
           MSYS_NO_PATHCONV: "1"
+          CARGO_PROFILE_RELEASE_LTO: "fat"
         run: |
           cargo build --release
           if grep -qi 'vcruntime140' target/release/bublestart.exe; then

@@ -53,7 +53,9 @@ cargo test
 cargo build --release
 ```
 
-El ejecutable queda en `target\release\bublestart.exe`.
+El ejecutable queda en `target\release\bublestart.exe`. El que se publica pesa un poco menos, porque GitHub lo optimiza más.
+
+La carpeta `target` es la caché de compilación: ocupa unos 3 GB, crece con el tiempo y no se sube a GitHub. Se vacía con `cargo clean`, y la compilación siguiente tarda un par de minutos.
 
 Para agregar una app, sumá una línea en `src/catalogo.txt` con su nombre y su ID, que se busca con `winget search nombre`. Lo que responde winget en cada instalación queda en `%TEMP%\bublestart`.
 
