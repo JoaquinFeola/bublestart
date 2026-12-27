@@ -1,5 +1,10 @@
 # Cambios
 
+## 0.6.0 · 2026-12-27
+
+### Nuevo
+
+- Apartado Respaldo para llevarte tus carpetas a otro disco antes de formatear y traerlas de vuelta, con cada copia comprobada
 ## 0.5.1 · 2026-12-27
 
 ### Corregido
